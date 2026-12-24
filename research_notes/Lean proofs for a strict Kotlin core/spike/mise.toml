@@ -1,0 +1,77 @@
+# Setup: mise trust && mise install      Start: mise run demo      All tasks: mise tasks
+[tools]
+java = "temurin-25.0.5.1+2.0.LTS"
+kotlin = "2.5.0"    # the plugin uses unstable compiler APIs and only works with this version
+lean = "4.37.1"     # 690 MB download, 3.3 GB unpacked
+
+[env]
+LEANHOME = { value = "{{ tools.lean.path }}", tools = true }
+KOTLIN_LIB = { value = "{{ tools.kotlin.path }}/kotlinc/lib", tools = true }
+
+[tasks."build:dsl"]
+description = "Compile the contract functions (requires, ensures, invariant, decreases)"
+hide = true
+sources = ["dsl/**/*.kt"]
+outputs = ["out/dsl.jar"]
+run = "kotlinc dsl -d out/dsl.jar"
+
+[tasks."build:runtime"]
+description = "Compile the Lean meaning of the Kotlin operations"
+hide = true
+sources = ["lean/**/*.lean"]
+outputs = ["lean/Korrekt/Rt.olean"]
+run = "lean -R lean -o lean/Korrekt/Rt.olean lean/Korrekt/Rt.lean"
+
+[tasks."build:plugin"]
+description = "Compile the Kotlin compiler plugin"
+hide = true
+sources = ["plugin/**/*"]
+outputs = ["out/plugin.jar"]
+run = """
+rm -rf out/plugin && mkdir -p out/plugin
+kotlinc plugin/src -d out/plugin -cp "$KOTLIN_LIB/kotlin-compiler.jar" \
+  -opt-in=org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi,org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI,org.jetbrains.kotlin.config.MessageCollectorAccess
+cp -r plugin/resources/* out/plugin/
+jar cf out/plugin.jar -C out/plugin .
+"""
+
+[tasks.build]
+description = "Build the plugin and its Lean runtime (only what changed)"
+depends = ["build:dsl", "build:runtime", "build:plugin"]
+
+[tasks.demo]
+description = "Guided tour: prove the core, catch bugs, reject cheating proofs"
+depends = ["build"]
+run = "tools/demo.sh"
+
+[tasks.prove]
+description = "Prove the sample core and list how each function was proved"
+depends = ["build"]
+run = "tools/verify.sh core core && cat out/work-core/report.txt"
+
+[tasks.verify]
+description = "Compile and prove your own Kotlin directory"
+depends = ["build"]
+usage = '''
+arg "<dir>" help="Directory with .kt files, and .lean proof files next to them"
+flag "--core <package>" help="Package to prove" default="bank.core"
+flag "--total-boundary" help="Reject public core functions that have a precondition"
+'''
+run = '''
+cd "$MISE_ORIGINAL_CWD" && dir=$(cd "$usage_dir" && pwd) && cd "$MISE_CONFIG_ROOT"
+CORE="$usage_core" tools/verify.sh "$dir" user $([ "${usage_total_boundary:-false}" = true ] && echo "-P plugin:korrekt:boundary=total")
+'''
+
+[tasks.diff]
+description = "Compare the Lean translation with the JVM on 50,807 inputs"
+depends = ["build"]
+run = "tools/diff.sh"
+
+[tasks.test]
+description = "Run every check against its expected outcome, then the differential test"
+depends = ["build"]
+run = ["tools/test.sh", "tools/diff.sh"]
+
+[tasks.clean]
+description = "Delete everything that was built"
+run = "rm -rf out lean/Korrekt/*.olean"

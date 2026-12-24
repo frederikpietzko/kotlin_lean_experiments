@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.olean
+xcuserdata/
+*.xcodeproj/project.xcworkspace/

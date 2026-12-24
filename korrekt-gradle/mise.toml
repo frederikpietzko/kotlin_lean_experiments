@@ -1,0 +1,43 @@
+# Setup: mise trust && mise install      Tasks: mise tasks
+[tools]
+java = "temurin-25.0.5.1+2.0.LTS"
+lean = "4.37.1"     # 690 MB download, 3.3 GB unpacked; korrekt accepts only this version
+
+[env]
+LEAN_HOME = { value = "{{ tools.lean.path }}", tools = true }
+
+[tasks.prove]
+description = "Prove the cores of all samples and show how each function was proved"
+run = "./gradlew -q korrektVerify"
+
+[tasks.check]
+description = "Prove, build and test all samples (desktop and JVM; iOS code is compiled, not run)"
+run = "./gradlew check :samples:compose-multiplatform:app:linkDebugFrameworkIosSimulatorArm64"
+
+[tasks.test-tooling]
+description = "Test the compiler plugin and the Gradle plugin, including proofs that cheat"
+run = "./gradlew -p tooling check"
+
+[tasks.publish]
+description = "Write API, compiler plugin and Gradle plugin to the local Maven repository tooling/build/repo"
+run = "./gradlew -p tooling publish"
+
+[tasks."run:getting-started"]
+description = "Order life cycle on the command line"
+run = "./gradlew -q :samples:getting-started:run"
+
+[tasks."run:spring-boot"]
+description = "Bank transfers on http://localhost:8080"
+run = "./gradlew :samples:spring-boot:app:bootRun"
+
+[tasks."run:ktor"]
+description = "Rate-limited service on http://localhost:8080/quote"
+run = "./gradlew :samples:ktor:app:run"
+
+[tasks."run:java"]
+description = "Invoice printed by a Java program"
+run = "./gradlew -q :samples:java-interop:app:run"
+
+[tasks."run:desktop"]
+description = "Split the bill as a desktop app"
+run = "./gradlew :samples:compose-multiplatform:app:run"
