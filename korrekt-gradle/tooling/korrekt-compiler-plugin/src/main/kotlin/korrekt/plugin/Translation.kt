@@ -2,30 +2,37 @@ package korrekt.plugin
 
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.path
+import org.jetbrains.kotlin.ir.declarations.IrDeclaration
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.name
 import org.jetbrains.kotlin.ir.expressions.IrBlockBody
+import org.jetbrains.kotlin.ir.expressions.IrDeclarationReference
 import org.jetbrains.kotlin.ir.expressions.IrLoop
 import org.jetbrains.kotlin.ir.expressions.IrReturn
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
+import org.jetbrains.kotlin.ir.util.functions
+import org.jetbrains.kotlin.ir.util.parentAsClass
 import org.jetbrains.kotlin.ir.util.primaryConstructor
 import org.jetbrains.kotlin.ir.util.render
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 
-/** Functions whose contracts a proof may use: [called] ones as steps of the code, [mentioned] ones as facts. */
-class Known(val called: List<IrSimpleFunction>, val mentioned: List<IrSimpleFunction>) {
+/** Functions whose contracts a proof may use: [called] ones as steps of the code, [mentioned] ones as facts, [computed] ones by their definition. */
+class Known(val called: List<IrSimpleFunction>, val mentioned: List<IrSimpleFunction>, val computed: List<IrSimpleFunction>) {
     val all = (called + mentioned).distinct()
-    companion object { val NOTHING = Known(emptyList(), emptyList()) }
 }
 
 /** What Lean has to check: the generated definitions and one contract per function. */
 class Claims(val core: Core, val definitions: String, val contracts: List<FunctionTranslator.Contract>)
 
-/** Turns the verified files into Lean, or reports everything that is outside the strict subset. */
-class Translation(private val files: List<IrFile>, private val options: Options, private val reporter: Reporter) {
+/** Turns the verified files into Lean, or reports everything that is outside the strict subset. [others] are the unverified files of the same module. */
+class Translation(private val files: List<IrFile>, private val others: List<IrFile>, private val options: Options, private val reporter: Reporter, private val markers: Markers) {
     private val core = Core(files)
     private var failed = false
 
@@ -42,27 +49,35 @@ class Translation(private val files: List<IrFile>, private val options: Options,
 
         val types = guard(files[0]) { core.emitTypes() } ?: return null
         val checks = core.classes.filter { core.requirements(it).isNotEmpty() }.map { it.primaryConstructor!! }
-        val translators = (checks + core.functions).mapNotNull { f -> guard(core.fileOf(f)) { FunctionTranslator(core, core.fileOf(f), f) } }
-        val definitions = translators.mapNotNull { t -> guard(t.file) { t.fn to t.definition() } }.toMap()
-        val known = knownContracts()
-        val contracts = translators.mapNotNull { t -> guard(t.file) { t.fn to t.contract((t.fn as? IrSimpleFunction)?.let { known.getValue(it) } ?: Known.NOTHING) } }.toMap()
-        // Callers outside the core are not verified, so a public function must not depend on them keeping a precondition.
-        if (options.totalBoundary) for (t in translators) t.clauses.firstOrNull { it.fq() == DSL + "requires" }?.let { c ->
-            if (t.fn.visibility.isPublicAPI) guard(t.file) {
-                fail(c, "public core function ${t.fn.name} has a precondition its unverified callers could break; make it internal, or return a sealed error instead")
-            }
+        // Every constructor counts, not only those with checks: its initial values must not share a mutable object.
+        val constructors = core.classes.mapNotNull { c -> c.primaryConstructor.takeIf { c.isMutableOrChecked() } }
+        val flows = (constructors + core.functions).mapNotNull { f -> guard(core.fileOf(f)) { f to FlowChecker(core, core.fileOf(f), f, markers).run() } }.toMap()
+        if (!failed) for (f in files) markers.unused(f).forEach { m ->
+            failed = true; reporter.error(f.path, f.fileEntry.getLineNumber(m.start) + 1, f.fileEntry.getColumnNumber(m.start) + 1, "outside the strict core: '@${m.name.shortName()}' has no meaning here; only arguments, parameters, functions and local variables are marked")
+        }
+        if (options.totalBoundary) checkBoundary()
+        // An `init` check that leads back to its own class would be a definition by itself.
+        for (c in core.late) for (f in core.invariantCalls(c)) if (c in core.lateTypes(f)) guard(core.fileOf(c)) {
+            fail(core.requirements(c).firstOrNull { it.calls().any { x -> x.symbol.owner == f } } ?: c, "an init check cannot call ${f.name}, because ${f.name} itself works with ${c.name}; call functions that get properties as arguments")
         }
         if (failed) return null
+        val order = guard(files[0]) { definitionOrder(checks) }
+        if (failed || order == null) return null
+        val effects = Effects(core, flows)
+        val translators = (checks + core.functions).mapNotNull { f -> guard(core.fileOf(f)) { FunctionTranslator(core, core.fileOf(f), f, flows.getValue(f), effects) } }
+        val definitions = translators.mapNotNull { t -> guard(t.file) { t.fn to t.definition() } }.toMap()
+        val known = knownContracts(checks)
+        val contracts = translators.mapNotNull { t -> guard(t.file) { t.fn to t.contract(known.getValue(t.fn)) } }.toMap()
+        if (failed) return null
 
-        val order = guard(files[0]) {
-            checks + topo(core.functions, { f -> mentionedBeforeContracts(f).filter { it in core.functions && it != f }.toSet() }) { fail(it, "mutual recursion (${it.name}) is not supported yet") }
-        } ?: return null
-        val byContract = guard(files[0]) { checks + topo(core.functions, { f -> known.getValue(f).all.toSet() }) { fail(it, "mutual recursion (${it.name}) is not supported yet") } } ?: return null
-        val inClauses = core.functions.flatMap { mentionedInClauses(it) }.toSet()
+        val byContract = guard(files[0]) { topo(checks + core.functions, { f -> known.getValue(f).all.toSet() }) { fail(it, "mutual recursion (${it.name}) is not supported yet") } } ?: return null
+        val inClauses = (core.functions.flatMap { mentionedInClauses(it) } + checks.flatMap { core.checkCalls(it.parentAsClass) }).toSet()
         val text = buildString {
             appendLine("/- Generated by korrekt. Do not edit. -/\nimport Korrekt.Rt\nset_option experimental.vcgen true\nset_option experimental.intrinsic true\nset_option linter.unusedVariables false\nopen Std.WP Lean.Order\n")
             appendLine(types)
-            for (f in order) {
+            for (d in order) {
+                if (d is IrClass) { appendLine(core.lateInvariant(d)); continue }
+                val f = d as IrFunction
                 appendLine(definitions.getValue(f))
                 // Contracts may mention functions. One without `ensures` is transparent to the prover, any other one is known by its contract.
                 if (f in inClauses && !hasEnsures(f) && f.calls().none { it.fq() == DSL + "invariant" }) appendLine("attribute [grind =] ${core.name(f)}\n")
@@ -72,24 +87,88 @@ class Translation(private val files: List<IrFile>, private val options: Options,
         return Claims(core, text, byContract.map { contracts.getValue(it) })
     }
 
-    /** Functions that occur in the contract of [f]. If it has no `ensures`, its code is its contract. */
-    private fun mentionedInClauses(f: IrFunction) =
-        (if (hasEnsures(f)) f.calls().filter { it.specCall() != null }.flatMap { it.calls() } else f.calls()).map { it.symbol.owner }.filter { it in core.functions }
+    private fun IrClass.isMutableOrChecked() = core.isMutable(this) || core.requirements(this).isNotEmpty()
+
+    /** What unverified files of the same module use of the core: `internal` does not keep them out. */
+    private val usedOutside: Map<IrDeclaration, IrFile> by lazy {
+        val used = HashMap<IrDeclaration, IrFile>()
+        for (f in others) f.acceptChildrenVoid(object : IrVisitorVoid() {
+            override fun visitElement(element: IrElement) {
+                if (element is IrDeclarationReference) (element.symbol.owner as? IrDeclaration)?.let { d ->
+                    used.putIfAbsent(d, f)
+                    if (d is IrProperty) listOfNotNull(d.getter, d.setter).forEach { used.putIfAbsent(it, f) }
+                }
+                element.acceptChildrenVoid(this)
+            }
+        })
+        used
+    }
+    private fun exposed(d: IrDeclarationWithVisibility) = d.visibility.isPublicAPI && (d.parent as? IrClass)?.visibility?.isPublicAPI != false || d in usedOutside
+    /** `public core function f`, or who else uses it. */
+    private fun outside(d: IrDeclarationWithVisibility, what: String) = usedOutside[d]?.takeIf { !d.visibility.isPublicAPI }?.let { "$what, which ${it.name} outside of the core uses," } ?: "public $what"
+
+    /** Callers outside the core are not verified: they may break a precondition, keep references to an object, and pass the same one twice. */
+    private fun checkBoundary() {
+        val why = "code outside of the core may keep other references to it"
+        for (f in core.functions) if (exposed(f)) guard(core.fileOf(f)) {
+            val it = outside(f, "core function ${f.name}")
+            (f.body as? IrBlockBody)?.statements.orEmpty().takeWhile { s -> s.specCall() != null }.map { s -> s.specCall()!! }.firstOrNull { c -> c.fq() == DSL + "requires" }?.let { c ->
+                fail(c, "$it has a precondition its unverified callers could break; make it internal, or return a sealed error instead")
+            }
+            val lent = f.parameters.filter { p -> core.isMutable(p.type) }
+            lent.firstOrNull { p -> core.mode(f, p) == Mode.TAKE }?.let { p -> fail(p, "$it takes over a mutable object, but $why; make the function internal") }
+            for (p in lent) if (core.mode(f, p) == Mode.CHANGE) lent.firstOrNull { q -> q != p && core.mayOverlap(q.type, p.type) }?.let { q ->
+                fail(q, "$it may change one of two objects that callers outside of the core could mix up or nest; make the function internal")
+            }
+        }
+        for (c in core.classes) if (core.isMutable(c)) guard(core.fileOf(c)) {
+            val con = c.primaryConstructor!!
+            if (exposed(con)) con.parameters.firstOrNull { core.isMutable(it.type) }?.let { fail(it, "${outside(con, "constructor of ${c.name}")} takes over a mutable object, but $why; make the constructor internal") }
+            c.functions.firstOrNull { it.name.asString() == "copy" && it.origin == IrDeclarationOrigin.GENERATED_DATA_CLASS_MEMBER && exposed(it) }?.let { copy ->
+                core.fields(c).firstOrNull { (_, t) -> core.isMutable(t) }?.let { (f, _) -> fail(c, "${outside(copy, "copy() of ${c.name}")} could share the mutable object '$f' between two objects; use a class without 'data'") }
+            }
+            for (p in core.properties(c)) {
+                p.getter?.takeIf { core.isMutable(it.returnType) && exposed(it) }?.let { fail(p, "${outside(it, "property ${c.name}.${p.name}")} hands out a mutable object that belongs to ${c.name}; make it internal or private") }
+                p.setter?.takeIf { core.requirements(c).isNotEmpty() && exposed(it) }?.let { fail(p, "${c.name} has an init check, which code outside of the core could break by assigning '${p.name}'; add 'internal set' or 'private set'") }
+            }
+        }
+    }
+
+    /** Functions, their `init` checks, and the class invariants that call functions, each after what it is made of. */
+    private fun definitionOrder(checks: List<IrFunction>): List<IrDeclaration> {
+        val items: List<IrDeclaration> = checks + core.functions + core.late
+        fun needs(d: IrDeclaration): Set<IrDeclaration> = when (d) {
+            is IrClass -> core.invariantCalls(d).toSet() + core.lateParts(d)
+            is IrSimpleFunction -> mentionedBeforeContracts(d).filter { it in core.functions && it != d }.toSet() + core.lateTypes(d)
+            is IrFunction -> core.checkCalls(d.parentAsClass).toSet()
+            else -> emptySet()
+        }
+        return topo(items, ::needs) { d -> fail(d, "mutual recursion (${(d as? IrFunction)?.name ?: (d as IrClass).name}) is not supported yet") }
+    }
+
+    /** Functions that occur in the contract of [f], also by way of class invariants. If it has no `ensures`, its code is its contract. */
+    private fun mentionedInClauses(f: IrFunction) = (if (hasEnsures(f)) f.calls().filter { it.specCall() != null }.flatMap { it.calls() } else f.calls()).map { it.symbol.owner }.filter { it in core.functions } +
+        core.lateTypes(f).flatMap { core.invariantCalls(it) }
     private fun hasEnsures(f: IrFunction) = f.calls().any { it.fq() == DSL + "ensures" }
 
     /** Which contracts the proof of each function may use: those of the functions it calls, and those of functions that occur in the contracts involved. */
-    private fun knownContracts(): Map<IrSimpleFunction, Known> {
+    private fun knownContracts(checks: List<IrFunction>): Map<IrFunction, Known> {
         val uses = core.functions.associateWith { f -> codeCalls(f).map { it.symbol.owner }.filter { it in core.functions && it != f }.toMutableSet() }
         fun reaches(from: IrSimpleFunction, to: IrSimpleFunction, seen: MutableSet<IrSimpleFunction> = mutableSetOf()): Boolean =
             from == to || seen.add(from) && uses.getValue(from).any { reaches(it, to, seen) }
-        return core.functions.associateWith { f ->
-            val called = uses.getValue(f).toList()
-            val mentioned = LinkedHashSet<IrSimpleFunction>(); val todo = ArrayDeque(mentionedInClauses(f) + called.flatMap { mentionedInClauses(it) })
+        fun closure(f: IrFunction, start: List<IrSimpleFunction>): Set<IrSimpleFunction> {
+            val mentioned = LinkedHashSet<IrSimpleFunction>(); val todo = ArrayDeque(start)
             while (todo.isNotEmpty()) { val g = todo.removeFirst(); if (g != f && mentioned.add(g)) todo += mentionedInClauses(g) }
+            return mentioned
+        }
+        val ofChecks = checks.associateWith { c -> core.checkCalls(c.parentAsClass).let { called -> closure(c, called).let { m -> Known(called, m.filter { hasEnsures(it) }, m.toList()) } } }
+        return ofChecks + core.functions.associateWith { f ->
+            val called = uses.getValue(f).toList()
+            val mentioned = closure(f, mentionedInClauses(f) + called.flatMap { mentionedInClauses(it) })
             // Using the contract of a function that itself depends on f would be circular.
             val usable = mentioned.filter { hasEnsures(it) && !reaches(it, f) }
             uses.getValue(f) += usable
-            Known(called, usable)
+            Known(called, usable, mentioned.toList())
         }
     }
 

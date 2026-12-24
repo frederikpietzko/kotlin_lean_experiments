@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
+import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrarAdapter
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.IrStatement
 import org.jetbrains.kotlin.ir.declarations.IrFile
@@ -54,7 +55,9 @@ class KorrektRegistrar : CompilerPluginRegistrar() {
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
         val options = configuration.get(OPTIONS) ?: return
         val messages = configuration.get(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY) ?: MessageCollector.NONE
-        IrGenerationExtension.registerExtension(KorrektExtension(Options(options), Reporter(messages)))
+        val markers = Markers()
+        FirExtensionRegistrarAdapter.registerExtension(MarkerRegistrar(markers))
+        IrGenerationExtension.registerExtension(KorrektExtension(Options(options), Reporter(messages), markers))
     }
 }
 
@@ -84,7 +87,7 @@ class Reporter(private val messages: MessageCollector) {
     }
 }
 
-class KorrektExtension(private val options: Options, private val reporter: Reporter) : IrGenerationExtension {
+class KorrektExtension(private val options: Options, private val reporter: Reporter, private val markers: Markers) : IrGenerationExtension {
     override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
         options.dump?.writeText(moduleFragment.dump())
         val files = moduleFragment.files.filter { it.isVerified() }.sortedBy { it.path } // same order, same Lean text for every target
@@ -92,7 +95,7 @@ class KorrektExtension(private val options: Options, private val reporter: Repor
         for (p in options.packages) if (files.none { it.isIn(p) }) return reporter.error("package $p, configured for verification, has no source files in this compilation")
         if (files.isEmpty()) return
 
-        val claims = Translation(files, options, reporter).run() ?: return
+        val claims = Translation(files, moduleFragment.files - files.toSet(), options, reporter, markers).run() ?: return
         val report = if (options.verify) Verifier(claims, files, options, reporter).run() ?: return else {
             options.work.apply { mkdirs() }.resolve("Gen.lean").writeText(claims.definitions)
             "NOT VERIFIED: verification is switched off (${claims.contracts.size} functions)".also { reporter.warn(it) }

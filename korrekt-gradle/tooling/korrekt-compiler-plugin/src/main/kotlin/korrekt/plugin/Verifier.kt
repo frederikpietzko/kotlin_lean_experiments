@@ -122,7 +122,8 @@ class Verifier(private val claims: Claims, private val files: List<IrFile>, priv
         .replace(Regex("[«»✝¹²³⁴⁵⁶⁷⁸⁹⁰]"), "").replace(".toInt", "").replace("¬¬", "").replace("True ∧ ", "")
         .replace(Regex("\\((\\w+)\\)"), "$1").replace(Regex("([\\w.]+)\\.Inv'"), "$1 passed its init check").trim()
     /** Hypotheses, without the contracts of called functions. */
-    private fun given(s: String, c: Contract) = s.split("; ").filter { '⦃' !in it }.joinToString("; ") { readable(it, c) }.take(400)
+    private fun given(s: String, c: Contract) = s.split("; ").filter { '⦃' !in it && !it.startsWith("∀ (a0 ") } // contracts of other functions
+        .joinToString("; ") { readable(it, c) }.take(400)
 
     /** Runs the generated model on boundary values; the first violated contract is a real counterexample. */
     private val numbers = Regex("(?<![\\w.:\"])\\d{2,19}(?![\\w.:])").findAll(claims.definitions.lines().filter { "Kt.At" in it || ".toInt" in it }.joinToString("\n") { it.replace(Regex("\"[^\"]*\""), "") }).map { it.value }.distinct().take(60).toList()

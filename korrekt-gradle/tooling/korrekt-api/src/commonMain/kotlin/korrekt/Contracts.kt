@@ -17,3 +17,12 @@ public inline fun invariant(predicate: () -> Boolean) {}
 
 /** Termination measure: an `Int` or `Long` that shrinks towards zero, or a value of a recursive core type. */
 public inline fun decreases(measure: () -> Any?) {}
+
+/** What the function guarantees when it returns, for functions without a result: `ensures { counter.n == old(counter.n) + 1 }`. */
+public inline fun ensures(predicate: () -> Boolean) {}
+
+/**
+ * The value of an expression when the function was called. Only for contracts: in `ensures`, a parameter that the function
+ * may change stands for its state afterwards, so `old(account.balance)` is needed to talk about the state before.
+ */
+public inline fun <T> old(value: T): T = value

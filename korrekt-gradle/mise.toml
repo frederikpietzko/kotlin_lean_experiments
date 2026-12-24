@@ -38,6 +38,10 @@ run = "./gradlew :samples:ktor:app:run"
 description = "Invoice printed by a Java program"
 run = "./gradlew -q :samples:java-interop:app:run"
 
+[tasks."run:jobs"]
+description = "Four workers and a verified queue that changes in place"
+run = "./gradlew -q :samples:job-queue:app:run"
+
 [tasks."run:desktop"]
 description = "Split the bill as a desktop app"
 run = "./gradlew :samples:compose-multiplatform:app:run"

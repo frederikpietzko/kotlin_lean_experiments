@@ -37,9 +37,12 @@ fun gid(n: String): String = lid(n).let { if (it in reserved) "${it}_kt" else it
 fun isReserved(n: String, core: Core) = n in reserved || Regex("[cka]\\d+").matches(n) || core.files.any { lid(it.packageFqName.asString().substringBefore('.')) == n }
 
 const val DSL = "korrekt."
+const val OLD = DSL + "old"
+const val NOT_NULL = "kotlin.internal.ir.CHECK_NOT_NULL"
+const val EQUALS = "kotlin.internal.ir.EQEQ"
 val clauseNames = setOf("requires", "ensures", "invariant", "decreases").map { DSL + it }
 fun IrCall.fq(): String = symbol.owner.let { it.fqNameWhenAvailable?.asString() ?: it.name.asString() }
-fun IrStatement.specCall(): IrCall? = (this as? IrCall)?.takeIf { it.fq().startsWith(DSL) }
+fun IrStatement.specCall(): IrCall? = (this as? IrCall)?.takeIf { it.fq().startsWith(DSL) && it.fq() != OLD }
 fun IrCall.lambda(): IrSimpleFunction = (arguments[0] as? IrFunctionExpression)?.function ?: fail(this, "contract clause must be a lambda literal")
 /** The single expression of a clause lambda. */
 fun IrSimpleFunction.single(): IrExpression =
@@ -86,7 +89,39 @@ class Core(val files: List<IrFile>) {
     /** `pkg.Placed` for a stand-alone type, `pkg.Order.Placed` for a member of a sealed hierarchy. */
     fun conName(c: IrClass): String = root(c)?.let { "${name(it)}.${lid(c.name.asString())}" } ?: name(c)
     fun con(c: IrClass): String = if (root(c) == null) name(c) + ".mk" else conName(c)
-    fun fields(c: IrClass): List<Pair<String, IrType>> = c.primaryConstructor?.parameters?.map { it.name.asString() to it.type } ?: emptyList()
+    /** For data the constructor parameters. A plain class may have more properties than that, and parameters that are none. */
+    fun fields(c: IrClass): List<Pair<String, IrType>> = if (isPlain(c)) properties(c).map { it.name.asString() to it.backingField!!.type }
+        else c.primaryConstructor?.parameters?.map { it.name.asString() to it.type } ?: emptyList()
+
+    // ---------------------------------------------------------------- mutable objects
+
+    /** All properties that store something, in the order in which they are initialised. */
+    fun properties(c: IrClass): List<IrProperty> = c.declarations.filterIsInstance<IrProperty>().filter { it.backingField != null && !it.isFakeOverride }
+    /** A class without `data`: its objects differ even if their contents are the same. */
+    fun isPlain(c: IrClass) = c.kind == ClassKind.CLASS && !c.isData && !c.isValue && c.modality == Modality.FINAL
+    /** Classes whose objects can change, because of a `var` or because they contain such objects. */
+    private val mutableClasses: Set<IrClass> by lazy {
+        val found = classes.filter { c -> properties(c).any { it.isVar } }.toMutableSet()
+        do { val more = classes.filter { c -> c !in found && properties(c).any { it.backingField!!.type.nonNull().classOrNull?.owner in found } }; found += more } while (more.isNotEmpty())
+        found
+    }
+    fun isMutable(c: IrClass) = c in mutableClasses
+    fun isMutable(t: IrType) = t.nonNull().classOrNull?.owner?.let { it in mutableClasses } == true
+    /** Can an object of one type be, or be a part of, an object of the other one? */
+    fun mayOverlap(a: IrType, b: IrType): Boolean {
+        fun parts(t: IrType): Set<IrClass> { val all = LinkedHashSet<IrClass>(); val todo = ArrayDeque(listOf(t.nonNull().classOrNull!!.owner))
+            while (todo.isNotEmpty()) { val c = todo.removeFirst(); if (isMutable(c) && all.add(c)) todo += fields(c).mapNotNull { it.second.nonNull().classOrNull?.owner } }; return all }
+        return a.nonNull().classOrNull!!.owner in parts(b) || b.nonNull().classOrNull!!.owner in parts(a)
+    }
+    /** Is `==` a comparison of contents, down to the last property? */
+    fun isComparable(t: IrType): Boolean = !isMutable(t) || t.nonNull().classOrNull!!.owner.let { c -> !isPlain(c) && fields(c).all { isComparable(it.second) } }
+    /** The field with the new state of [p] in what a function returns. The prime keeps it apart from `result` and from other parameters. */
+    fun outName(p: IrValueParameter) = when { p.kind != IrParameterKind.Regular -> "self'"; p.name.asString() == "result" -> "result'"; else -> lid(p.name.asString()) }
+    /** Lean cannot derive equality for structures that contain themselves. */
+    fun hasEquality(t: IrType, seen: Set<IrClass> = emptySet()): Boolean = t.nonNull().classOrNull?.owner?.let { c ->
+        c !in classes || c in seen || !isNested(c) && (listOf(c) + c.sealedSubclasses.map { it.owner }).all { k -> fields(k).all { hasEquality(it.second, seen + c) } } } ?: true
+    /** Does a class that is no sealed hierarchy contain itself, as in `class Node(var next: Node?)`? */
+    fun isNested(c: IrClass) = c.modality != Modality.SEALED && root(c) == null && fields(c).any { it.second.nonNull().classOrNull?.owner == c }
 
     fun type(t: IrType, at: IrElement): String = when {
         t.isNullable() && !t.isNullableNothing() -> "(Option ${type(t.nonNull(), at)})"
@@ -97,7 +132,7 @@ class Core(val files: List<IrFile>) {
         t.isString() -> "String" // opaque: only equality and literals, so that no property of Lean's strings can leak in
         else -> {
             val c = t.classOrNull?.owner ?: fail(at, "type ${t.render()} is outside the core subset")
-            if (c !in classes) fail(at, "type ${t.render()} is not a core type (core data must be immutable core classes, Int, Long, Boolean, String)")
+            if (c !in classes) fail(at, "type ${t.render()} is not a core type (core data consists of core classes, Int, Long, Boolean and String)")
             if (c.typeParameters.isNotEmpty()) fail(at, "generic type ${t.render()} is not supported yet")
             name(root(c) ?: c)
         }
@@ -110,7 +145,7 @@ class Core(val files: List<IrFile>) {
         val extra = c.declarations.filter { it.origin == IrDeclarationOrigin.DEFINED || it is IrAnonymousInitializer }.firstOrNull { d ->
             when (d) {
                 is IrConstructor -> !d.isPrimary
-                is IrProperty -> !isComputed(d) && (d.isVar || d.isDelegated || (!d.isFakeOverride && d.backingField == null) || (!d.isFakeOverride && fields(c).none { it.first == d.name.asString() } && c.kind != ClassKind.ENUM_CLASS))
+                is IrProperty -> !isComputed(d) && (d.isDelegated || (!d.isFakeOverride && d.backingField == null) || (!d.isFakeOverride && fields(c).none { it.first == d.name.asString() } && c.kind != ClassKind.ENUM_CLASS))
                 is IrSimpleFunction -> d.modality != Modality.FINAL && !d.isFakeOverride
                 is IrAnonymousInitializer -> { requirements(c); false }
                 is IrClass -> true
@@ -118,13 +153,23 @@ class Core(val files: List<IrFile>) {
             }
         }
         if (extra is IrSimpleFunction) fail(extra, "${c.name}.${extra.name} can be overridden; core classes may only have final functions, so use an extension function")
-        if (extra != null) fail(extra, "core class ${c.name} may only have immutable primary-constructor properties, final functions and computed properties" + if (extra is IrProperty && extra.isVar) " (found 'var ${extra.name}')" else "")
+        if (extra != null) fail(extra, "core class ${c.name} may only have ${if (isMutable(c)) "properties" else "primary-constructor properties"}, final functions and computed properties")
+        for (p in properties(c)) {
+            if (p.isVar && !(isPlain(c) || c.isData && root(c) == null)) fail(p, "'var ${p.name}' is only possible in final classes that are not part of a sealed hierarchy")
+            if (isMutable(p.backingField!!.type) && !isMutable(c)) fail(p, "internal error: ${c.name} contains a mutable object")
+            if (root(c) != null && isMutable(p.backingField!!.type)) fail(p, "a sealed hierarchy can only contain immutable data, and ${p.backingField!!.type.render()} is mutable")
+            if (c.isValue && isMutable(p.backingField!!.type)) fail(p, "a value class can only contain immutable data, and ${p.backingField!!.type.render()} is mutable")
+            if (p.isLateinit) fail(p, "lateinit properties are not supported")
+            listOfNotNull(p.getter, p.setter).firstOrNull { it.origin != IrDeclarationOrigin.DEFAULT_PROPERTY_ACCESSOR }?.let { fail(it, "a property with a value of its own cannot have a custom getter or setter") }
+            if (p.backingField!!.initializer == null) fail(p, "property ${p.name} has no initial value")
+        }
         when {
             c.kind == ClassKind.ENUM_CLASS -> if (fields(c).isNotEmpty() || c.declarations.any { it is IrEnumEntry && it.correspondingClass != null }) fail(c, "enum ${c.name} may only have plain entries")
             c.modality == Modality.SEALED -> {}
             root(c) != null && (c.isData || c.kind == ClassKind.OBJECT) -> {}
             (c.isData || c.isValue) && c.modality == Modality.FINAL -> {}
-            else -> fail(c, "${c.name}: core types are data classes, value classes, enums, or sealed hierarchies of data classes and data objects")
+            isPlain(c) && isMutable(c) -> {}
+            else -> fail(c, "${c.name}: core types are data classes, value classes, enums, sealed hierarchies of data classes and data objects, or final classes with a 'var'")
         }
         // Every value must have passed its init block, so nothing else may create or replace fields.
         if (c.superTypes.any { !it.isAny() && it.classOrNull?.owner != root(c) && !(c.kind == ClassKind.ENUM_CLASS) }) fail(c, "${c.name} extends a non-core type")
@@ -136,7 +181,33 @@ class Core(val files: List<IrFile>) {
     fun requirements(c: IrClass): List<IrExpression> = c.declarations.filterIsInstance<IrAnonymousInitializer>().flatMap { it.body.statements }.map { st ->
         val call = (if (st is IrTypeOperatorCall && st.operator == IrTypeOperator.IMPLICIT_COERCION_TO_UNIT) st.argument else st) as? IrCall
         if (call?.fq() != "kotlin.require") fail(st, "an init block of a core class may only contain require(...)")
-        call.arguments[0]!!.also { c -> c.calls().firstOrNull { it.symbol.owner in functions }?.let { fail(it, "an init check may only use the constructor's parameters and operators") } }
+        call.arguments[0]!!
+    }
+    /** Functions that the `init` checks of [c] call. */
+    fun checkCalls(c: IrClass): List<IrSimpleFunction> = requirements(c).flatMap { it.calls() }.map { it.symbol.owner }.filter { it in functions }.distinct()
+    private fun members(top: IrClass) = if (top.modality == Modality.SEALED) top.sealedSubclasses.map { it.owner } else listOf(top)
+    private fun parts(top: IrClass) = members(top).flatMap { fields(it) }.mapNotNull { it.second.nonNull().classOrNull?.owner }.filter { it in classes }.map { root(it) ?: it }.toSet() - top
+    /** Types whose class invariant, or that of a part, calls functions. In Lean it can only be defined after these functions. */
+    val late: Set<IrClass> by lazy {
+        val tops = classes.filter { root(it) == null }
+        val found = tops.filter { t -> members(t).any { checkCalls(it).isNotEmpty() } }.toMutableSet()
+        do { val more = tops.filter { t -> t !in found && parts(t).any { it in found } }; found += more } while (more.isNotEmpty())
+        found
+    }
+    /** What the invariant of a late type is made of: functions, and other late types. */
+    fun invariantCalls(top: IrClass): List<IrSimpleFunction> = members(top).flatMap { checkCalls(it) }
+    fun lateParts(top: IrClass): Set<IrClass> = parts(top).filter { it in late }.toSet()
+    /** The late types whose values occur in [f], including those inside of other values. */
+    fun lateTypes(f: IrFunction): Set<IrClass> {
+        if (late.isEmpty()) return emptySet()
+        val found = LinkedHashSet<IrClass>()
+        fun add(t: IrType?) { val c = t?.nonNull()?.classOrNull?.owner ?: return; if (c in classes) { val top = root(c) ?: c; if (top in late && found.add(top)) parts(top).forEach { add(it.defaultType) } } }
+        add(f.returnType); f.parameters.forEach { add(it.type) }
+        f.acceptVoid(object : IrVisitorVoid() { override fun visitElement(element: IrElement) {
+            when (element) { is IrExpression -> add(element.type); is IrVariable -> add(element.type); else -> {} }
+            element.acceptChildrenVoid(this)
+        } })
+        return found
     }
     private val invariantTypes: Set<IrClass> by lazy {
         val found = classes.filter { c -> requirements(c).isNotEmpty() || fields(c).any { (_, t) -> caseOf(t) != null } }.map { root(it) ?: it }.toMutableSet()
@@ -157,9 +228,13 @@ class Core(val files: List<IrFile>) {
         return "${name(c)}.Inv'".let { if (t.isNullable()) "(Kt.OptInv $it)" else it }
     }
 
+    fun lateInvariant(top: IrClass) = buildString { emitInvariant(top) }
+    /** What a proof about [f] has to unfold to see the calls inside of class invariants. */
+    fun lateInvariantNames(f: IrFunction): List<String> = (lateTypes(f) + listOfNotNull((f as? IrConstructor)?.parentAsClass?.let { root(it) ?: it }?.takeIf { it in late })).flatMap { top ->
+        listOf(name(top) + if (isNested(top)) ".Inv'_eq" else ".Inv'") + members(top).filter { requirements(it).isNotEmpty() }.map { "${conName(it)}.Own'" } }
     private fun StringBuilder.emitInvariant(top: IrClass) {
-        val members = if (top.modality == Modality.SEALED) top.sealedSubclasses.map { it.owner } else listOf(top)
-        for (c in members) if (requirements(c).isNotEmpty()) appendLine(FunctionTranslator(this@Core, c.file, c.primaryConstructor!!).ownInvariant())
+        val members = members(top)
+        for (c in members) if (requirements(c).isNotEmpty()) appendLine(FunctionTranslator(this@Core, c.file, c.primaryConstructor!!, Flow(), null).ownInvariant())
         val n = name(top)
         fun cases() { if (top.modality == Modality.SEALED) for (c in members) {
             appendLine("@[simp, kt_unfold, grind =] def ${conName(c)}.Val' (x : $n) : Prop := $n.is${lid(c.name.asString())} x = true" + if (top in invariantTypes) " ∧ $n.Inv' x" else "")
@@ -173,6 +248,19 @@ class Core(val files: List<IrFile>) {
                 "$n.is${lid(it.name.asString())} $v = true" + if (top in invariantTypes) " ∧ $n.Inv' $v" else "" // Val' is defined after this
             } ?: invariant(t)?.let { "$it $v" }
             return (own + fields(c).mapIndexedNotNull { i, (_, t) -> claim(t, x(i)) }).ifEmpty { listOf("True") }.joinToString(" ∧ ")
+        }
+        if (isNested(top)) {
+            // Recursion through `Option` needs a pattern match, but the prover should see properties.
+            val fs = fields(top); val xs = fs.indices.joinToString { "x$it" }; val nested = fs.indices.filter { fs[it].second.nonNull().classOrNull?.owner == top }
+            val flat = body(top) { "x$it" }.split(" ∧ ").filter { p -> nested.none { p == "(Kt.OptInv $n.Inv') x$it" } }.ifEmpty { listOf("True") }.joinToString(" ∧ ")
+            appendLine("def $n.Inv' : $n → Prop\n  | ⟨$xs⟩ => ($flat)${nested.joinToString("") { " ∧ (match x$it with | none => True | some y => $n.Inv' y)" }}")
+            appendLine("def $n.decInv' : (x : $n) → Decidable ($n.Inv' x)\n  | ⟨$xs⟩ => by")
+            nested.forEach { appendLine("    have : Decidable (match x$it with | none => True | some y => $n.Inv' y) := match x$it with | none => inferInstanceAs (Decidable True) | some y => $n.decInv' y") }
+            appendLine("    unfold $n.Inv'; infer_instance")
+            appendLine("instance (x : $n) : Decidable ($n.Inv' x) := $n.decInv' x")
+            appendLine("@[simp, kt_unfold, grind =] theorem $n.Inv'_eq (x : $n) : $n.Inv' x = (${body(top) { "x.${lid(fs[it].first)}" }}) := by")
+            appendLine("  cases x with | mk $xs => ${nested.joinToString(" <;> ") { "cases x$it" }.replace(",", "")} <;> simp [$n.Inv', Kt.OptInv, and_assoc]\n".replace("mk $xs", "mk ${xs.replace(",", "")}"))
+            return
         }
         if (top.modality != Modality.SEALED) {
             appendLine("@[simp, kt_unfold, grind =] def $n.Inv' (x : $n) : Prop := ${body(top) { "x.${lid(fields(top)[it].first)}" }}")
@@ -248,21 +336,32 @@ class Core(val files: List<IrFile>) {
                     } else appendLine("instance : Kt.Samples $n := ⟨fun d => ${choose(subs, "d")}⟩\n")
                 }
                 else -> {
-                    val fs = fields(c)
+                    val fs = fields(c); val nested = isNested(c)
+                    fs.firstOrNull { (_, t) -> !t.isNullable() && t.classOrNull?.owner == c }?.let { fail(c, "${c.name}.${it.first} always needs another ${c.name}, so no object can be created; make it nullable") }
                     appendLine("@[grind ext] structure $n where")
                     fs.forEach { (f, t) -> appendLine("  ${lid(f)} : ${type(t, c)}") }
-                    appendLine("deriving Repr, DecidableEq")
-                    appendLine("instance : Kt.Samples $n := ⟨fun d => do ${generator(n, c, "d")}⟩\n")
+                    appendLine("deriving Repr" + if (hasEquality(c.defaultType)) ", DecidableEq" else "")
+                    if (nested) {
+                        for ((f, t) in fs) if (t.nonNull().classOrNull?.owner == c) {
+                            appendLine("theorem $n.${lid(f)}_smaller' (x : $n) : sizeOf x.${lid(f)} < sizeOf x := by cases x; simp; omega\ngrind_pattern $n.${lid(f)}_smaller' => x.${lid(f)}")
+                        }
+                        appendLine("def $n.gen' : Kt.Gen $n\n  | 0 => do ${generator(n, c, null)}\n  | d + 1 => do ${generator(n, c, "d")}")
+                        appendLine("instance : Kt.Samples $n := ⟨$n.gen'⟩\n")
+                    } else appendLine("instance : Kt.Samples $n := ⟨fun d => do ${generator(n, c, "d")}⟩\n")
                 }
             }
-            emitInvariant(c)
+            if (c !in late) emitInvariant(c)
         }
     }
 
-    /** A random value of [s]; [top] is the type that is being defined, [depth] the remaining depth. */
-    private fun generator(top: String, s: IrClass, depth: String): String {
+    /** A random value of [s]; [top] is the type that is being defined, [depth] the remaining depth, or null if no further value of [top] fits. */
+    private fun generator(top: String, s: IrClass, depth: String?): String {
         val fs = fields(s)
-        val steps = fs.mapIndexed { i, (_, t) -> "let x$i ← ${if (type(t, s) == top) "$top.gen' $depth" else "Kt.Samples.gen $depth"}; " }
+        val steps = fs.mapIndexed { i, (_, t) -> when {
+            type(t, s) == top -> "let x$i ← $top.gen' $depth; "
+            type(t, s) == "(Option $top)" -> if (depth == null) "let x$i := none; " else "let x$i ← Kt.maybe ($top.gen' $depth); "
+            else -> "let x$i ← Kt.Samples.gen ${depth ?: "0"}; "
+        } }
         return "${steps.joinToString("")}return ${con(s)}${fs.indices.joinToString("") { " x$it" }}"
     }
 }

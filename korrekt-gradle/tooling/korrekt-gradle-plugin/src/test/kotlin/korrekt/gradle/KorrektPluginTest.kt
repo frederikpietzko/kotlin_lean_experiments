@@ -108,13 +108,24 @@ class KorrektPluginTest {
     @Test fun `proves shared code for every target`() {
         val native = if (System.getProperty("os.name").startsWith("Mac")) "macosArm64" else "linuxX64"
         File(dir, "src/main").renameTo(File(dir, "src/commonMain"))
+        // The markers in front of arguments are collected by a part of the compiler that works differently for each kind of target.
+        file("src/commonMain/kotlin/demo/C.kt", """
+            package demo
+            import korrekt.*
+
+            internal class Counter(var n: Int) { @Exclusive fun set(x: Int) { ensures { n == x }; n = x } }
+            internal fun reset(@Exclusive c: Counter) { ensures { c.n == 0 }; c.set(0) }
+            internal fun both(@Exclusive a: Counter, @Exclusive b: Counter) { ensures { a.n == 0 && b.n == 0 }; reset(@Exclusive a); reset(@Exclusive b) }
+        """)
         buildScript("multiplatform", more = "kotlin { jvm(); $native() }")
         gradle("korrektVerify").build().run {
-            shows("korrekt, jvm, $native: 2 functions proved")
+            shows("korrekt, jvm, $native: 5 functions proved")
             assertEquals(TaskOutcome.SUCCESS, outcome(":compileKotlin${native.replaceFirstChar { it.uppercase() }}"))
         }
         File(dir, "src/commonMain/kotlin/demo/B.kt").run { writeText(readText().replace("half(half(x))", "half(x) + 1")) }
         gradle("compileKotlin${native.replaceFirstChar { it.uppercase() }}").buildAndFail().shows("cannot prove in quarter")
+        File(dir, "src/commonMain/kotlin/demo/C.kt").run { writeText(readText().replace("reset(@Exclusive b)", "reset(b)")) }
+        gradle("compileKotlin${native.replaceFirstChar { it.uppercase() }}").buildAndFail().shows("reset borrows this object and may change it: write '@Exclusive' in front of it")
     }
 
     @Test fun `explains a wrong setup`() {

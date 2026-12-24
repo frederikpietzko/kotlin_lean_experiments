@@ -184,6 +184,21 @@ def OptInv (P : α → Prop) : Option α → Prop | none => True | some v => P v
 @[simp, grind =] theorem OptInv_some (P : α → Prop) (v) : OptInv P (some v) = P v := rfl
 instance [DecidablePred P] : Decidable (OptInv P x) := by cases x <;> simp only [OptInv] <;> infer_instance
 
+/-- `R` between two values that may be null, and both are or none is. -/
+def Same (R : α → α → Prop) : Option α → Option α → Prop | none, none => True | some x, some y => R x y | _, _ => False
+@[simp, grind =] theorem Same_none (R : α → α → Prop) : Same R none none = True := rfl
+@[simp, grind =] theorem Same_some (R : α → α → Prop) (x y) : Same R (some x) (some y) = R x y := rfl
+@[simp, grind =] theorem Same_left (R : α → α → Prop) (y) : Same R none (some y) = False := rfl
+@[simp, grind =] theorem Same_right (R : α → α → Prop) (x) : Same R (some x) none = False := rfl
+@[grind →] theorem Same_null {R : α → α → Prop} {a b} (h : Same R a b) : (a = none ↔ b = none) := by cases a <;> cases b <;> simp_all [Same]
+instance {R : α → α → Prop} [∀ x y, Decidable (R x y)] : Decidable (Same R a b) := by cases a <;> cases b <;> simp only [Same] <;> infer_instance
+
+/-- How `vcgen` says that a match on `some` failed. -/
+theorem not_some {x : Option α} : (∀ v, x = some v → False) = (x = none) := by cases x <;> simp
+
+/-- An object is larger than a nullable property of it, and `some` does not make up for that. -/
+@[grind =] theorem sizeOf_some' [SizeOf α] (x : α) : sizeOf (some x) = 1 + sizeOf x := by simp
+
 /-- `require(c)` / `check(c)`. -/
 def req (l : String) (c : Prop) [Decidable c] : K Unit := if c then pure () else throw .thrown
 @[spec] theorem req.spec (l c) [Decidable c] : ⦃ At l c ⦄ req l c ⦃ fun _ => c ⦄ := by
@@ -219,6 +234,8 @@ def known {p : Prop} (_ : p) : K Unit := pure ()
 @[simp, grind =] theorem Returns_req (c) [Decidable c] (P : Unit → Prop) : Returns (req l c) P = (c ∧ P ()) := by
   unfold req; split <;> simp_all
 @[simp, grind =] theorem Returns_known {p : Prop} (h : p) (P : Unit → Prop) : Returns (known h) P = P () := rfl
+
+theorem Returns_nn (l) (x : Option α) (P : α → Prop) : Returns (nn l x) P = ∃ v, x = some v ∧ P v := by cases x <;> simp
 
 /-! ### Products of two bounded variables
 
@@ -314,21 +331,32 @@ elab "kt_budget " t:tacticSeq : tactic => do
 macro "kt_try " t:tacticSeq : tactic => `(tactic| try kt_budget ($t))
 
 open Lean Elab Tactic in
-/-- Tries a tactic on every goal, with one budget for all of them: a false claim often leaves many goals that nothing can close. -/
-elab "kt_goals " t:tacticSeq : tactic => do
-  let mut left := 300000 * 1000
-  let mut open_ := #[]
-  for g in ← getGoals do
-    setGoals [g]
-    if left > 0 then
-      let start ← IO.getNumHeartbeats
-      let saved ← saveState
-      let limit := left
-      try tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := limit }) (evalTactic t)) fun e => throwError "budget: {e.toMessageData}"
-      catch _ => saved.restore
-      left := left - ((← IO.getNumHeartbeats) - start)
-    open_ := open_ ++ (← getUnsolvedGoals)
-  setGoals open_.toList
+/-- Tries a tactic on every goal, with one budget for all of them: a false claim often leaves many goals that nothing can close.
+Everyone gets an equal share of it first. What the easy goals did not need goes to those that ran out.
+`kt_goals 20 tac` is for a last attempt with little hope: a false claim would use up the whole budget. -/
+elab "kt_goals " small:(num)? t:tacticSeq : tactic => do
+  let mut todo := (← getGoals).toArray.zipIdx
+  let mut left := (match small with | some n => n.getNat * 1000 | none => max 300000 (10000 * todo.size)) * 1000
+  let mut open_ : Array (MVarId × Nat) := #[]
+  for round in [0, 1] do
+    let mut again := #[]
+    for h : k in [0:todo.size] do
+      let (g, i) := todo[k]
+      setGoals [g]
+      let limit := left / (todo.size - k)
+      let mut ranOut := false
+      if limit > 0 then
+        let start ← IO.getNumHeartbeats
+        let saved ← saveState
+        let failed ← try tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := limit }) (evalTactic t)) (fun e => throwError "budget: {e.toMessageData}"); pure false
+          catch _ => saved.restore; pure true
+        let used := (← IO.getNumHeartbeats) - start
+        left := left - used
+        ranOut := failed && used ≥ limit
+      let rest := (← getUnsolvedGoals).toArray.map (·, i)
+      if ranOut && round == 0 then again := again ++ rest else open_ := open_ ++ rest
+    todo := again
+  setGoals ((open_.qsort fun a b => a.2 < b.2).toList.map (·.1))
 
 macro "kt_split_solve" : tactic => `(tactic| (
   all_goals (repeat' apply And.intro)
@@ -342,6 +370,126 @@ macro "kt_nonlinear" : tactic => `(tactic| kt_try (
   | kt_budget ((try simp); kt_split_solve)
   | kt_budget (simp [*]; kt_split_solve)))
 
+/-! ### Contracts that call functions
+
+`depth(rest) + depth(done) == old(depth(list))` cannot be left to `grind` alone: it would unfold `depth` again and again, and does not find
+the calls to which the contract of `depth` has to be applied. `kt_compute` does both in a fixed order. -/
+
+theorem pure_inj {a b : α} : ((pure a : K α) = pure b) = (a = b) := by
+  apply propext; constructor
+  · intro h; injection h with h; injection h
+  · intro h; rw [h]
+theorem same_result {x : K α} (h : x = pure a) (h' : x = pure b) : a = b := pure_inj.mp (h.symm.trans h')
+
+open Lean Elab Tactic in
+/-- Opens the claims about calls in all hypotheses. The goal stays as it is, because it asks for a value that is not known yet. -/
+elab "kt_open_calls" : tactic => withMainContext do
+  let mut hs := #[]
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && ((← instantiateMVars d.type).find? (·.isConstOf ``Kt.Returns)).isSome then hs := hs.push (mkIdent d.userName)
+  if hs.isEmpty then return
+  evalTactic (← `(tactic| try simp only [Kt.Returns_iff] at $[$hs:ident]*))
+
+open Lean Elab Tactic Meta in
+/-- Splits `∧` and `∃` in the hypotheses, replaces variables by what they are equal to, keeps one result for each call,
+and tells hypotheses with the same name apart. -/
+elab "kt_facts" : tactic => liftMetaTactic fun g => do
+  let mut g := g
+  let mut go := true
+  while go do
+    go := false
+    if let some g' ← observing? (substVars g) then g := g'
+    let found ← g.withContext do
+      for d in ← getLCtx do
+        if d.isImplementationDetail || d.isLet then continue
+        let t ← instantiateMVars d.type
+        if t.isAppOfArity ``And 2 || t.isAppOfArity ``Exists 2 then return some (d.fvarId, false)
+        if let some (_, a, b) := t.eq? then if a == b then return some (d.fvarId, true)
+      return none
+    if let some (h, true) := found then
+      g ← g.clear h; go := true
+      continue
+    if let some (h, _) := found then
+      if let #[s] ← g.cases h then g := s.mvarId; go := true
+      continue
+    -- `length x = pure a` and `length x = pure b`: the simplifier would go round in circles.
+    let twice ← g.withContext do
+      let mut seen : Array (Expr × Expr × LocalDecl) := #[]
+      for d in ← getLCtx do
+        if d.isImplementationDetail || d.isLet then continue
+        let some (_, call, result) := (← instantiateMVars d.type).eq? | continue
+        unless result.isAppOf ``Pure.pure do continue
+        if let some (_, first, h) := seen.find? (·.1 == call) then return some (h, first, d, result)
+        seen := seen.push (call, result, d)
+      return none
+    if let some (h, first, h', result) := twice then
+      if first != result then
+        g ← g.withContext do
+          let p ← mkAppM ``same_result #[h.toExpr, h'.toExpr]
+          return (← (← g.assert (← mkFreshUserName `same) (← inferType p) p).intro1P).2
+      g ← g.clear h'.fvarId; go := true
+  g.withContext do
+    let mut l ← getLCtx
+    let mut n := 0
+    for d in l do
+      if !d.isImplementationDetail && d.userName.hasMacroScopes && (← isProp d.type) then n := n + 1; l := l.setUserName d.fvarId (← mkFreshUserName (Name.mkSimple s!"fact{n}"))
+    let m ← mkFreshExprMVarAt l (← getLocalInstances) (← g.getType) .syntheticOpaque
+    g.assign m
+    return [m.mvarId!]
+
+open Lean Elab Tactic Meta in
+/-- `kt_instances [k, ..] [f, ..]`: applies the contracts `k` to every call of the functions `f` in the goal and the hypotheses. -/
+elab "kt_instances" "[" ks:ident,* "]" "[" fs:ident,* "]" : tactic => do
+  let names ← fs.getElems.mapM fun f => realizeGlobalConstNoOverload f
+  let isCall (e : Expr) := e.getAppFn.isConst && names.contains e.getAppFn.constName!
+  let contracts ← withMainContext <| ks.getElems.filterMapM fun k => return (← getLCtx).findFromUserName? k.getId
+  let known ← withMainContext do
+    let mut props := #[← instantiateMVars (← getMainTarget)]
+    for d in ← getLCtx do
+      if !d.isImplementationDetail && !(contracts.any (·.fvarId == d.fvarId)) then props := props.push (← instantiateMVars d.type)
+    return props
+  let mut calls : Array Expr := #[]
+  for t in known do for e in subterms t do
+    if isCall e && !e.hasLooseBVars && !calls.contains e then calls := calls.push e
+  for k in contracts do
+    for e in calls.toList.take 24 do
+      liftMetaTactic fun g => g.withContext do
+        let (xs, bs, body) ← forallMetaTelescope (← instantiateMVars k.type)
+        let some p := (subterms body).find? fun p => isCall p && p.getAppNumArgs == e.getAppNumArgs && p.getAppFn == e.getAppFn | return [g]
+        unless ← isDefEq p e do return [g]
+        let mut v := k.toExpr
+        for (x, _) in xs.zip bs do
+          if ← isProp (← inferType x) then break
+          v := mkApp v (← instantiateMVars x)
+        let t ← instantiateMVars (← inferType v)
+        if t.hasExprMVar || known.contains t then return [g]
+        let (_, g) ← (← g.assert (← mkFreshUserName `call) t v).intro1P
+        return [g]
+    -- Otherwise the simplifier would find the general claim and drop its own instances as known.
+    liftMetaTactic fun g => return [← g.tryClear k.fvarId]
+/-- `kt_compute [f, ..] [k, ..] [i, ..]`: computes with the functions `f` as far as their arguments are known, uses the contracts `k` for the other calls,
+and leaves the rest to `grind`. The class invariants `i` contain such calls themselves. -/
+macro "kt_compute" "[" fs:ident,* "]" "[" ks:ident,* "]" "[" is:ident,* "]" : tactic => do
+  let rules := #[``Kt.Returns_bind, ``Kt.Returns_pure, ``Kt.Returns_ite, ``Kt.Returns_nn, ``Kt.Returns_req, ``Kt.Returns_known, ``Kt.Returns_chk32, ``Kt.Returns_chk64,
+    ``Kt.Returns_div32, ``Kt.Returns_div64, ``Kt.Returns_rem32, ``Kt.Returns_rem64, ``Kt.At_eq, ``Kt.meet_and, ``Kt.pure_inj, ``decide_eq_true_eq, ``Int32.reduceToInt,
+    ``Int64.reduceToInt, ``Option.some.injEq, ``true_implies, ``reduceCtorEq, ``reduceIte, ``or_false, ``false_or, ``or_true, ``true_or, ``and_true, ``true_and, ``and_false,
+    ``false_and, ``false_implies, ``implies_true, ``not_true_eq_false, ``not_false_eq_true, ``exists_eq_left',
+    ``Int.add_zero, ``Int.zero_add, ``Int.sub_zero] -- without these, `0 = x + 0` would rewrite 0 forever
+  let ss : Array (Lean.TSyntax `Lean.Parser.Tactic.simpLemma) ← (fs.getElems ++ is.getElems ++ rules.map Lean.mkIdent).mapM fun f => `(Lean.Parser.Tactic.simpLemma| $f:ident)
+  `(tactic| (
+    (try simp +zetaDelta only [$ss,*] at *)
+    all_goals kt_facts
+    all_goals (try simp_all only [$ss,*])
+    all_goals kt_facts
+    all_goals kt_instances [$ks,*] [$fs,*]
+    all_goals (try simp_all only [$ss,*])
+    all_goals kt_facts
+    all_goals kt_open_calls
+    all_goals kt_facts
+    all_goals (try simp_all only [$ss,*])
+    all_goals kt_facts
+    all_goals grind))
+
 /-! ### Counterexample search: run the model on random inputs, preferring boundary values and numbers from the source -/
 
 /-- A generator with a depth limit; it reads the interesting numbers and steps a pseudo-random state. -/
@@ -353,6 +501,8 @@ class Samples (α : Type) where gen : Gen α
 def oneOf (xs : Array α) (h : xs.size ≠ 0 := by decide) : Gen α := fun _ => do
   let i ← pick xs.size; return if h' : i < xs.size then xs[i] else xs[0]'(Nat.pos_of_ne_zero h)
 def anInt : Gen Int := fun _ => do let xs ← read; return xs.getD (← pick xs.size) 0
+def maybe (g : ReaderT (Array Int) (StateM UInt64) α) : ReaderT (Array Int) (StateM UInt64) (Option α) := do
+  if (← pick 3) = 0 then return none else return some (← g)
 instance : Samples Int32 := ⟨fun d => return Int32.ofInt (← anInt d)⟩
 instance : Samples Int64 := ⟨fun d => return Int64.ofInt (← anInt d)⟩
 instance : Samples Bool := ⟨oneOf #[true, false]⟩
@@ -372,14 +522,14 @@ def search [Samples α] (name : String) (constants : Array Int) (violation : α 
       if best.all (v.length < ·.length) then best := some v
   if let some v := best then IO.println s!"KT-CEX⟦{name}⟧⟦{v}⟧"
 
-def outcome [Repr α] (x : K α) : String := match x with
+def outcome [Repr α] (x : K α) (describe : α → String := fun v => s!"returns {repr v}") : String := match x with
   | none => "does not terminate"
   | some (.error .overflow) => "integer overflow"
   | some (.error .divByZero) => "division by zero"
   | some (.error .nullPointer) => "null dereference"
   | some (.error .classCast) => "failed cast"
   | some (.error .thrown) => "throws"
-  | some (.ok v) => s!"returns {repr v}"
+  | some (.ok v) => describe v
 
 /-! ### Reporting open goals with their Kotlin positions -/
 open Lean Elab Tactic Meta in
@@ -388,7 +538,7 @@ elab "kt_report" : tactic => do
   let goals ← getUnsolvedGoals
   for g in goals do
     g.withContext do
-      let t ← instantiateMVars (← g.getType)
+      let t := (← instantiateMVars (← g.getType)).consumeMData
       let loc := match t.getAppFnArgs with
         | (``Kt.At, #[.lit (.strVal s), _]) => s
         | _ => "?"
