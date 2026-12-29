@@ -96,9 +96,9 @@ def rem64 (l : String) (a b : Int) : K Int64 := if b = 0 then throw .divByZero e
 
 /-- Everything a linear solver needs to know about truncated division. -/
 abbrev DivFacts (a b q : Int) : Prop :=
-  q = a.tdiv b ∧ a = b * q + a.tmod b ∧ (0 ≤ a → 0 < b → 0 ≤ q ∧ q ≤ a ∧ b * q ≤ a ∧ a < b * q + b)
+  q = a.tdiv b ∧ b * q + a.tmod b = a ∧ (0 ≤ a → 0 < b → 0 ≤ q ∧ q ≤ a ∧ b * q ≤ a ∧ a < b * q + b)
 theorem divFacts (a b : Int) : DivFacts a b (a.tdiv b) := by
-  refine ⟨rfl, (Int.mul_tdiv_add_tmod a b).symm, fun ha hb => ?_⟩
+  refine ⟨rfl, Int.mul_tdiv_add_tmod a b, fun ha hb => ?_⟩
   have h1 := Int.mul_tdiv_add_tmod a b
   have h2 := Int.tmod_nonneg b ha
   have h3 := Int.tmod_lt_of_pos a hb
@@ -220,6 +220,10 @@ grind_pattern Fn3.else => Fn3 P P₂ P₃ E f
 theorem Returns.weaken {x : K α} {P Q : α → Prop} (h : Returns x P) (w : ∀ r, P r → Q r) : Returns x Q := by
   obtain ⟨v, hv, hp⟩ := (Returns_iff _ _).mp h; exact (Returns_iff _ _).mpr ⟨v, hv, w v hp⟩
 
+/-- To compare values of a type that contains itself. -/
+def someEq {a b : α} : Decidable (a = b) → Decidable (some a = some b)
+  | isTrue h => isTrue (congrArg some h)
+  | isFalse h => isFalse fun e => h (Option.some.inj e)
 /-- A class invariant, for a value that may be null. -/
 def OptInv (P : α → Prop) : Option α → Prop | none => True | some v => P v
 @[simp, grind =] theorem OptInv_none (P : α → Prop) : OptInv P none = True := rfl
@@ -362,41 +366,58 @@ elab "kt_products" : tactic => withMainContext do
 
 open Lean Elab Tactic in
 /-- Runs a tactic with a time budget of its own; running out of it is an ordinary failure that `first` and `try` can handle. -/
-elab "kt_budget " t:tacticSeq : tactic => do
+elab "kt_budget " small:(num)? t:tacticSeq : tactic => do
   let outer ← readThe Core.Context
   -- A budget inside of another one cannot spend more than what is left there.
   let spent := (← IO.getNumHeartbeats) - outer.initHeartbeats
   let left := if outer.maxHeartbeats == 0 then 200000 * 1000 else outer.maxHeartbeats - spent
   if left == 0 then throwError "budget: nothing left"
-  let limited (x : TacticM Unit) := withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := min left (200000 * 1000) }) x
+  let limited (x : TacticM Unit) := withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := min left ((small.map (·.getNat)).getD 200000 * 1000) }) x
   tryCatchRuntimeEx (limited (evalTactic t)) fun e => throwError "budget: {e.toMessageData}"
 macro "kt_try " t:tacticSeq : tactic => `(tactic| try kt_budget ($t))
+open Lean Elab Command in
+/-- Functions without `ensures` are transparent to the prover. For a few with several early returns, Lean fails to derive the usual equation, but the general one is enough. -/
+elab "kt_transparent " f:ident : command => do
+  let before ← get
+  elabCommand (← `(attribute [grind =] $f))
+  if (← get).messages.hasErrors && !before.messages.hasErrors then
+    set before
+    elabCommand (← `(attribute [grind =] $(mkIdentFrom f (f.getId.str "eq_def"))))
+open Lean Elab Tactic in
+/-- `try` that also survives if the simplifier goes round in circles. -/
+elab "kt_maybe " t:tacticSeq : tactic => do
+  let saved ← saveState
+  try tryCatchRuntimeEx (evalTactic t) fun e => throwError "{e.toMessageData}" catch _ => saved.restore
 
 open Lean Elab Tactic in
-/-- Tries a tactic on every goal, with one budget for all of them: a false claim often leaves many goals that nothing can close.
-Everyone gets an equal share of it first. What the easy goals did not need goes to those that ran out.
-`kt_goals 20 tac` is for a last attempt with little hope: a false claim would use up the whole budget. -/
+/-- Tries a tactic on every goal, with a budget for all of them: a false claim often leaves many goals that nothing can close.
+First everyone gets what most goals need, and then those that ran out get more. Success costs nothing, so a contract can have many clauses,
+but attempts that fail use up the budget.
+`kt_goals 20 tac` is for a last attempt with little hope: a false claim would use up the whole budget, so everyone gets an equal share of a small one. -/
 elab "kt_goals " small:(num)? t:tacticSeq : tactic => do
   let mut todo := (← getGoals).toArray.zipIdx
-  let mut left := (match small with | some n => n.getNat * 1000 | none => max 300000 (10000 * todo.size)) * 1000
+  let mut left := (match small with | some n => n.getNat | none => max 300000 (10000 * todo.size)) * 1000
   let mut open_ : Array (MVarId × Nat) := #[]
-  for round in [0, 1] do
+  let rounds := if small.isSome then [none, none] else [some 40000, some 400000]
+  for (round, i) in rounds.zipIdx do
     let mut again := #[]
     for h : k in [0:todo.size] do
-      let (g, i) := todo[k]
+      let (g, n) := todo[k]
       setGoals [g]
-      let limit := left / (todo.size - k)
-      let mut ranOut := false
+      let limit := match round with
+        | some r => if i == 0 then r * 1000 else min left (r * 1000)
+        | none => left / (todo.size - k)
+      let mut ranOut := limit == 0
       if limit > 0 then
         let start ← IO.getNumHeartbeats
         let saved ← saveState
         let failed ← try tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := limit }) (evalTactic t)) (fun e => throwError "budget: {e.toMessageData}"); pure false
           catch _ => saved.restore; pure true
         let used := (← IO.getNumHeartbeats) - start
-        left := left - used
         ranOut := failed && used ≥ limit
-      let rest := (← getUnsolvedGoals).toArray.map (·, i)
-      if ranOut && round == 0 then again := again ++ rest else open_ := open_ ++ rest
+        if small.isSome || i > 0 && failed then left := left - used
+      let rest := (← getUnsolvedGoals).toArray.map (·, n)
+      if ranOut && i + 1 < rounds.length then again := again ++ rest else open_ := open_ ++ rest
     todo := again
   setGoals ((open_.qsort fun a b => a.2 < b.2).toList.map (·.1))
 
@@ -413,6 +434,8 @@ theorem pure_inj {a b : α} : ((pure a : K α) = pure b) = (a = b) := by
   apply propext; constructor
   · intro h; injection h with h; injection h
   · intro h; rw [h]
+theorem known_result {x : K α} {P : α → Prop} (h : x = pure a) (h' : ∃ v, x = pure v ∧ P v) : P a := by
+  obtain ⟨v, h1, h2⟩ := h'; rw [pure_inj.mp (h.symm.trans h1)]; exact h2
 theorem same_result {x : K α} (h : x = pure a) (h' : x = pure b) : a = b := pure_inj.mp (h.symm.trans h')
 
 open Lean Elab Tactic in
@@ -424,6 +447,37 @@ elab "kt_open_calls" : tactic => withMainContext do
   if hs.isEmpty then return
   evalTactic (← `(tactic| try simp only [Kt.Returns_iff] at $[$hs:ident]*))
 
+open Lean Meta in
+/-- The parts of a conjunction, each with its proof. -/
+partial def parts (t p : Expr) : Array (Expr × Expr) :=
+  if t.isAppOfArity ``And 2 then
+    let a := t.appFn!.appArg!; let b := t.appArg!
+    parts a (mkApp3 (mkConst ``And.left) a b p) ++ parts b (mkApp3 (mkConst ``And.right) a b p)
+  else #[(t, p)]
+
+theorem option_cases (x : Option α) : x = none ∨ ∃ v, x = some v := by cases x <;> simp
+
+open Lean Meta in
+/-- `cases h` for `h : ∃ x, p x`, without the general machinery of `cases`, which takes much longer when there are many hypotheses. -/
+def openExists (g : MVarId) (h : FVarId) : MetaM MVarId := g.withContext do
+  let .app (.app (.const _ us) α) p ← instantiateMVars (← h.getType) | throwError "not an existential"
+  -- `∃ v, f x = pure v ∧ ..`, and the result of `f x` has a name already
+  if let .lam _ _ (.app (.app (.const ``And _) e) _) _ := p then if let some (_, call, r) := e.eq? then if r.isAppOf ``Pure.pure && !call.hasLooseBVars then
+    for d in ← getLCtx do
+      if d.isImplementationDetail || d.isLet then continue
+      let some (_, call', r') := (← instantiateMVars d.type).eq? | continue
+      if call' == call && r'.isAppOf ``Pure.pure then
+        let q ← mkAppM ``known_result #[d.toExpr, .fvar h]
+        let (_, g') ← (← g.assert (← mkFreshUserName `fact) (← instantiateMVars (← inferType q)).headBeta q).intro1P
+        return ← g'.tryClear h
+  let target ← g.getType
+  let name := match p with | .lam n .. => n | _ => `x
+  let t ← withLocalDeclD (← mkFreshUserName name) α fun x => do mkForallFVars #[x] (← mkArrow (p.beta #[x]) target)
+  let new ← mkFreshExprSyntheticOpaqueMVar t (← g.getTag)
+  g.assign (mkAppN (mkConst ``Exists.elim us) #[α, p, target, .fvar h, new])
+  let (_, g') ← (← new.mvarId!.clear h).introNP 2
+  return g'
+
 open Lean Elab Tactic Meta in
 /-- Splits `∧` and `∃` in the hypotheses, replaces variables by what they are equal to, keeps one result for each call,
 and tells hypotheses with the same name apart. -/
@@ -432,20 +486,35 @@ elab "kt_facts" : tactic => liftMetaTactic fun g => do
   let mut go := true
   while go do
     go := false
-    if let some g' ← observing? (substVars g) then g := g'
-    let found ← g.withContext do
+    -- All `∧` at once and then all `∃`: looking for equations again after each of them would take most of the time.
+    let mut split := true
+    while split do
+      split := false
+      let (ands, some_) ← g.withContext do
+        let mut ands := #[]
+        let mut some_ := none
+        for d in ← getLCtx do
+          if d.isImplementationDetail || d.isLet then continue
+          let t ← instantiateMVars d.type
+          if t.isAppOfArity ``And 2 then ands := ands.push (d, t)
+          else if some_.isNone && t.isAppOfArity ``Exists 2 then some_ := some d.fvarId
+        return (ands, some_)
+      if !ands.isEmpty then
+        let mut new := #[]
+        for (d, t) in ands do for (t, p) in parts t d.toExpr do new := new.push { userName := d.userName, type := t, value := p }
+        g ← (← g.assertHypotheses new).2.tryClearMany (ands.map (·.1.fvarId)); split := true
+      else if let some h := some_ then
+        g ← openExists g h; split := true
+    if let some g' ← observing? (substVars g) then
+      if g' != g then g := g'; go := true
+    let same ← g.withContext do
+      let mut same := #[]
       for d in ← getLCtx do
         if d.isImplementationDetail || d.isLet then continue
-        let t ← instantiateMVars d.type
-        if t.isAppOfArity ``And 2 || t.isAppOfArity ``Exists 2 then return some (d.fvarId, false)
-        if let some (_, a, b) := t.eq? then if a == b then return some (d.fvarId, true)
-      return none
-    if let some (h, true) := found then
-      g ← g.clear h; go := true
-      continue
-    if let some (h, _) := found then
-      if let #[s] ← g.cases h then g := s.mvarId; go := true
-      continue
+        if let some (_, a, b) := (← instantiateMVars d.type).eq? then if a == b then same := same.push d.fvarId
+      return same
+    unless same.isEmpty do g ← g.tryClearMany same
+    if go then continue
     -- `length x = pure a` and `length x = pure b`: the simplifier would go round in circles.
     let twice ← g.withContext do
       let mut seen : Array (Expr × Expr × LocalDecl) := #[]
@@ -511,28 +580,135 @@ elab "kt_instances" "[" ks:ident,* "]" "[" fs:ident,* "]" : tactic => do
         return [g]
     -- Otherwise the simplifier would find the general claim and drop its own instances as known.
     liftMetaTactic fun g => return [← g.tryClear k.fvarId]
+open Lean Elab Tactic Meta in
+/-- An enum value that is compared with some of the entries must be one of the others if it is none of these. `grind` does not know that by itself. -/
+elab "kt_enums" : tactic => liftMetaTactic fun g => g.withContext do
+  let env ← getEnv
+  let mut props := #[← instantiateMVars (← g.getType)]
+  for d in ← getLCtx do if !d.isImplementationDetail then props := props.push (← instantiateMVars d.type)
+  let mut facts : Array Expr := #[]
+  for t in props do for e in subterms t do
+    let some (.const n _, a, b) := e.eq? | continue
+    if !env.contains (n.str "all'") then continue
+    for x in [a, b] do if !x.hasLooseBVars && !(x.isConst && env.isConstructor x.constName!) then
+      let p := mkApp (mkConst (n.str "all'")) x
+      if !facts.contains p then facts := facts.push p
+  let mut g := g
+  for p in facts do g := (← (← g.assert (← mkFreshUserName `entries) (← inferType p) p).intro1P).2
+  return [g]
+open Lean Elab Tactic Meta in
+/-- What a contract says about a call only holds if the precondition does. This proves the preconditions, so that the results are known.
+Otherwise `grind` would try every number that it can find as the result. -/
+elab "kt_premises" : tactic => do
+  for h in (← withMainContext getLCtx).getFVarIds do
+    let found ← withMainContext do
+      let some d := (← getLCtx).find? h | return none
+      if d.isImplementationDetail || d.isLet then return none
+      let .forallE _ a b _ ← instantiateMVars d.type | return none
+      return if !b.hasLooseBVars && (b.find? (·.isConstOf ``Pure.pure)).isSome && (← isProp a) then some (a, b, d.userName) else none
+    let some (a, b, name) := found | continue
+    let saved ← saveState
+    try
+      let p ← withMainContext <| mkFreshExprSyntheticOpaqueMVar a
+      let rest ← Tactic.run p.mvarId! (evalTactic (← `(tactic| kt_budget 10000 (first | omega | grind))))
+      unless rest.isEmpty do throwError "still open"
+      liftMetaTactic fun g => do
+        let (_, g) ← (← g.assert name b (mkApp (.fvar h) (← instantiateMVars p))).intro1P
+        return [← g.tryClear h]
+    catch _ => saved.restore
+open Lean Elab Tactic Meta in
+/-- Functions like `if (list == null) 0 else list.id` leave a `match` behind when nothing is known about `list`, and `same(a, b)` stays as it is
+when only `a` is known. Claims about `x!!` need a value of `x`. This looks at both cases, for at most three such values. `grind` would rather compare the branches of all the matches
+with each other, and give up. Fails if there is no such value. -/
+elab "kt_matches" "[" fs:ident,* "]" : tactic => do
+  let names ← fs.getElems.mapM fun f => realizeGlobalConstNoOverload f
+  let known (x : Expr) := x.isAppOf ``Option.none || x.isAppOf ``Option.some
+  let before ← getGoals
+  for _ in [0:3] do
+    let mut open_ := #[]
+    for g in ← getGoals do
+      setGoals [g]
+      let found ← withMainContext do
+        let mut props := #[← instantiateMVars (← getMainTarget)]
+        for d in ← getLCtx do if !d.isImplementationDetail && !d.isLet then if ← isProp d.type then props := props.push (← instantiateMVars d.type)
+        for t in props do for e in subterms t do
+          let args := e.getAppArgs
+          let args := if let some i := isMatcherAppCore? (← getEnv) e then args.extract i.getFirstDiscrPos (i.getFirstDiscrPos + i.numDiscrs)
+            else if e.getAppFn.isConst && names.contains e.getAppFn.constName! && args.any known then args
+            -- `∃ v, x = some v ∧ ..`, which is what `x!!` in a contract becomes
+            else if let some (.lam _ _ b _) := (if e.isAppOfArity ``Exists 2 then some e.appArg! else none) then
+              if let some (_, x, .app (.app (.const ``Option.some _) _) (.bvar 0)) := (if b.isAppOfArity ``And 2 then b.appFn!.appArg! else b).eq? then #[x] else #[]
+            else #[]
+          for x in args do
+            if !x.hasLooseBVars && !known x then if (← whnfR (← inferType x)).isAppOf ``Option then return some x
+        return none
+      if let some x := found then
+        let saved ← saveState
+        try
+          let x ← withMainContext <| Term.exprToSyntax x
+          evalTactic (← `(tactic| (rcases Kt.option_cases $x with h | ⟨_, h⟩) <;> (try simp only [h] at *)))
+        catch _ => saved.restore
+      open_ := open_ ++ (← getUnsolvedGoals).toArray
+    setGoals open_.toList
+  if (← getGoals) == before then throwError "nothing to split"
+
+/-- `!!b`, where the inner `!` comes from the code and the outer one from a contract. -/
+theorem not_decide_not (b : Bool) : (!decide (¬ (b = true))) = b := by cases b <;> rfl
+theorem returns_of_eq {x : K α} {v : α} (h : x = pure v) : Returns x (fun r => r = v) := (Returns_iff x _).mpr ⟨v, h, rfl⟩
+open Lean Elab Tactic Meta in
+/-- `same(a, b) = pure true` as a claim about the result, if something is known about the arguments. Then the simplifier can look into the function. -/
+elab "kt_close_calls" "[" fs:ident,* "]" : tactic => do
+  let names ← fs.getElems.mapM fun f => realizeGlobalConstNoOverload f
+  liftMetaTactic fun g => g.withContext do
+    let mut g := g
+    for d in ← getLCtx do
+      if d.isImplementationDetail || d.isLet then continue
+      let some (_, call, result) := (← instantiateMVars d.type).eq? | continue
+      if result.isAppOf ``Pure.pure && call.getAppFn.isConst && names.contains call.getAppFn.constName! && call.getAppArgs.any (·.isAppOf ``Option.some) then
+        g ← g.withContext do
+          let p ← mkAppM ``returns_of_eq #[d.toExpr]
+          return (← (← (← g.assert (← mkFreshUserName `call) (← inferType p) p).intro1P).2.tryClear d.fvarId)
+    return [g]
 /-- `kt_compute [f, ..] [k, ..] [i, ..]`: computes with the functions `f` as far as their arguments are known, uses the contracts `k` for the other calls,
 and leaves the rest to `grind`. The class invariants `i` contain such calls themselves. -/
 macro "kt_compute" "[" fs:ident,* "]" "[" ks:ident,* "]" "[" is:ident,* "]" : tactic => do
   let rules := #[``Kt.Returns_bind, ``Kt.Returns_pure, ``Kt.Returns_ite, ``Kt.Returns_nn, ``Kt.Returns_req, ``Kt.Returns_known, ``Kt.Returns_chk32, ``Kt.Returns_chk64,
     ``Kt.Returns_div32, ``Kt.Returns_div64, ``Kt.Returns_rem32, ``Kt.Returns_rem64, ``Kt.At_eq, ``Kt.meet_and, ``Kt.pure_inj, ``decide_eq_true_eq, ``Int32.reduceToInt,
     ``Int64.reduceToInt, ``Option.some.injEq, ``true_implies, ``reduceCtorEq, ``reduceIte, ``or_false, ``false_or, ``or_true, ``true_or, ``and_true, ``true_and, ``and_false,
-    ``false_and, ``false_implies, ``implies_true, ``not_true_eq_false, ``not_false_eq_true, ``exists_eq_left',
+    ``false_and, ``false_implies, ``implies_true, ``not_true_eq_false, ``not_false_eq_true, ``exists_eq_left', ``Classical.not_not, ``Bool.decide_eq_true, ``Kt.not_decide_not,
     ``Int.add_zero, ``Int.zero_add, ``Int.sub_zero] -- without these, `0 = x + 0` would rewrite 0 forever
-  let ss : Array (Lean.TSyntax `Lean.Parser.Tactic.simpLemma) ← (fs.getElems ++ is.getElems ++ rules.map Lean.mkIdent).mapM fun f => `(Lean.Parser.Tactic.simpLemma| $f:ident)
+  let lemmas (fs : Array Lean.Ident) : Lean.MacroM (Array (Lean.TSyntax `Lean.Parser.Tactic.simpLemma)) := fs.mapM fun f => `(Lean.Parser.Tactic.simpLemma| $f:ident)
+  let ss ← lemmas (fs.getElems ++ is.getElems ++ rules.map Lean.mkIdent)
+  let known ← lemmas (is.getElems ++ rules.map Lean.mkIdent)
   `(tactic| (
-    (try simp +zetaDelta only [$ss,*] at *)
+    -- Often the results of all calls are known already, and looking into the functions would only make it harder.
+    (kt_maybe simp +zetaDelta only [$known,*] at *)
     all_goals kt_facts
-    all_goals (try simp_all only [$ss,*])
+    all_goals (kt_maybe simp_all only [$known,*])
+    all_goals kt_facts
+    all_goals (try kt_budget 6000 (kt_open_calls; kt_facts; grind))
+    all_goals (kt_maybe simp +zetaDelta only [$ss,*] at *)
+    all_goals kt_facts
+    all_goals (kt_maybe simp_all only [$ss,*])
     all_goals kt_facts
     all_goals kt_instances [$ks,*] [$fs,*]
-    all_goals (try simp_all only [$ss,*])
+    all_goals (kt_maybe simp_all only [$ss,*])
     all_goals kt_facts
     all_goals kt_open_calls
     all_goals kt_facts
-    all_goals (try simp_all only [$ss,*])
+    all_goals (kt_maybe simp_all only [$ss,*])
     all_goals kt_facts
-    all_goals grind))
+    all_goals kt_premises
+    all_goals kt_facts
+    all_goals (kt_maybe simp only [$ss,*, *])
+    -- `-funext`: without it, `grind` compares each `fun v => …` in the goal with every other one, which takes minutes if the claim is wrong.
+    -- After a split, what can be proved needs little work.
+    all_goals first
+      | kt_budget 60000 (grind -funext)
+      | (kt_matches []; all_goals kt_facts; all_goals (repeat' apply And.intro); all_goals kt_budget 15000 (grind -funext))
+      | (kt_matches [$fs,*]; all_goals kt_close_calls [$fs,*]; all_goals (kt_maybe simp only [$ss,*] at *); all_goals kt_facts; all_goals kt_open_calls; all_goals kt_facts; all_goals (repeat' apply And.intro); all_goals kt_budget 15000 (grind -funext))
+      | (kt_matches []; all_goals kt_facts; all_goals (repeat' apply And.intro); all_goals kt_budget 70000 (grind -funext))
+      | (grind -funext)))
 
 /-! ### Counterexample search: run the model on random inputs, preferring boundary values and numbers from the source -/
 
@@ -578,9 +754,11 @@ def outcome [Repr α] (x : K α) (describe : α → String := fun v => s!"return
 
 /-! ### Reporting open goals with their Kotlin positions -/
 open Lean Elab Tactic Meta in
-/-- Turn every open goal into one machine-readable error carrying the `At` label. -/
+/-- Turn every open goal into one machine-readable error carrying the `At` label. If there is none, a file says at once that this proof is finished:
+Lean prints everything in the order of the source, so it would be lost if another proof runs out of time. -/
 elab "kt_report" : tactic => do
   let goals ← getUnsolvedGoals
+  if goals.isEmpty then if let some n ← Term.getDeclName? then try IO.FS.withFile "done.txt" .append (·.putStrLn n.toString) catch _ => pure ()
   for g in goals do
     g.withContext do
       let t := (← instantiateMVars (← g.getType)).consumeMData
@@ -590,7 +768,7 @@ elab "kt_report" : tactic => do
       let hyps ← (← getLCtx).foldlM (init := #[]) fun acc d => do
         if d.isImplementationDetail then return acc
         let ty ← instantiateMVars d.type
-        if (← isProp ty) then
+        if d.userName.eraseMacroScopes != `entries && (← isProp ty) then
           let s := toString (← ppExpr ty)
           if s.length > 300 then return acc
           return acc.push s

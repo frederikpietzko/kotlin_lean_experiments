@@ -46,6 +46,7 @@ class KorrektCommandLineProcessor : CommandLineProcessor {
         CliOption("boundary", "total|open", "total: code outside of the core cannot break what was proved: public functions have no preconditions, and other code of this module keeps mutable objects to one thread", required = false),
         CliOption("check", "core|users", "users: there is no core in this module, only code that uses one", required = false),
         CliOption("verify", "true|false", "false: translate and erase contracts without proving them", required = false),
+        CliOption("timeout", "seconds", "how long the automatic proofs may take, 300 by default", required = false),
         CliOption("reuse", "true|false", "false: prove again even if exactly these claims were proved before", required = false),
         CliOption("dump", "<file>", "write the compiler's IR to a file", required = false),
     )
@@ -79,6 +80,7 @@ class Options(private val o: Map<String, String>) {
     val verify = o["verify"] != "false"
     val onlyUsers = o["check"] == "users"
     val reuse = o["reuse"] != "false"
+    val timeout = o["timeout"]?.toLong() ?: 300
     val dump = o["dump"]?.let { File(it) }
 }
 

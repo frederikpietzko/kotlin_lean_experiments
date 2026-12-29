@@ -104,7 +104,7 @@ class Translation(private val files: List<IrFile>, private val others: List<IrFi
                 val f = d as IrFunction
                 appendLine(definitions.getValue(f))
                 // Contracts may mention functions. One without `ensures` is transparent to the prover, any other one is known by its contract.
-                if (f in inClauses && f !in core.lambdas && !hasEnsures(f) && f.calls().none { it.fq() == DSL + "invariant" }) appendLine("attribute [grind =] ${core.name(f)}\n")
+                if (f in inClauses && f !in core.lambdas && !hasEnsures(f) && f.calls().none { it.fq() == DSL + "invariant" }) appendLine("kt_transparent ${core.name(f)}\n")
             }
             for (f in byContract) appendLine(contracts.getValue(f).text)
         }

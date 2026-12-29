@@ -42,6 +42,22 @@ run = "./gradlew -q :samples:java-interop:app:run"
 description = "Four workers and a verified queue that changes in place"
 run = "./gradlew -q :samples:job-queue:app:run"
 
+[tasks."run:exchange"]
+description = "Eight threads trade on an exchange with verified order books"
+run = "./gradlew -q :samples:order-book:app:run"
+
+[tasks."run:breaker"]
+description = "A service breaks down, and a verified circuit breaker stops asking it"
+run = "./gradlew -q :samples:circuit-breaker:app:run"
+
+[tasks."run:metrics"]
+description = "Response times of many threads, counted by verified histograms"
+run = "./gradlew -q :samples:metrics:app:run"
+
+[tasks."run:logs"]
+description = "Logs of several servers, sorted by a verified parallel merge sort"
+run = "./gradlew -q :samples:log-merge:app:run"
+
 [tasks."run:desktop"]
 description = "Split the bill as a desktop app"
 run = "./gradlew :samples:compose-multiplatform:app:run"

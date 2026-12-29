@@ -41,7 +41,7 @@ For every policy, bucket and time:
 ## Cons and limits
 
 - Multiplication and division of two variables are where the automation gives up first.
-- Slowest to give feedback: about 11 seconds if all is well, and up to 43 if something is wrong.
+- Slow to give feedback: about 12 seconds if all is well, and up to 38 if something is wrong.
 - Messages about contracts that call other functions show Lean-like formulas. The counterexample is usually easier to read.
 - No `suspend`, no coroutines, no `kotlin.time` in the core. The value class `Time` replaces it.
 - The buckets of clients that never come back stay in memory. That is a simplification of this sample, and no proof points it out.

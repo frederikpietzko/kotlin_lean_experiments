@@ -88,6 +88,7 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
             kotlinCompilation.allKotlinSourceSets.flatMap { it.kotlin.srcDirs }.map { dir -> project.fileTree(dir) { it.include("**/*.lean") } }
         })
         val reuse = project.providers.gradleProperty("korrekt.reuse").orElse("true")
+        val timeout = project.providers.gradleProperty("korrekt.timeout").orElse("300")
 
         kotlinCompilation.compileTaskProvider.configure { task ->
             task.inputs.files(proofFiles).withPropertyName("korrektProofs").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -107,8 +108,9 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
                 SubpluginOption("boundary", if (korrekt.totalBoundary.get()) "total" else "open"),
                 SubpluginOption("verify", korrekt.verify.get().toString()),
                 SubpluginOption("reuse", reuse.get()),
-                // Machine-specific paths do not influence the result, so they are not inputs of the task.
+                // Paths of this machine and the time limit do not influence a successful result, so they are not inputs of the task.
                 InternalSubpluginOption("lean", lean?.path ?: "none"),
+                InternalSubpluginOption("timeout", timeout.get().also { if ((it.toLongOrNull() ?: 0) <= 0) throw GradleException("korrekt: -Pkorrekt.timeout needs a number of seconds, not '$it'") }),
                 InternalSubpluginOption("work", work.get().asFile.path),
                 InternalSubpluginOption("cache", cache.path),
                 InternalSubpluginOption("report", report.get().asFile.path),

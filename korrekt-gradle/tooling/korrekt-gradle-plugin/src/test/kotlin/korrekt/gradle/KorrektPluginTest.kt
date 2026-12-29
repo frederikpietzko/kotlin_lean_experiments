@@ -184,6 +184,7 @@ class KorrektPluginTest {
         buildScript("jvm")
 
         gradle("compileKotlin", "-Pkorrekt.leanHome=$dir").buildAndFail().shows("no Lean installation at")
+        gradle("compileKotlin", "-Pkorrekt.timeout=soon").buildAndFail().shows("-Pkorrekt.timeout needs a number of seconds, not 'soon'")
         buildScript("jvm", version = "2.4.20")
         gradle("compileKotlin").buildAndFail().shows("works with Kotlin $kotlin only, but this build uses Kotlin 2.4.20")
     }

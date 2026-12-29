@@ -87,4 +87,4 @@ To measure the contracts, the core was changed in 40 places, one at a time:
 - **What belongs into one lock** is still up to you. The build only checks that the queue is never used without it.
 - Wrong changes to `JobQueue` are rejected without a counterexample: random queues almost never satisfy the invariant. For the list functions there is one.
 - Stack and memory are not part of the proof. `length` is recursive and would fail with a `StackOverflowError` for a long list. It is only used in contracts, and once for an empty list in `init`.
-- Compiling takes 13 seconds with proofs, 1 second without.
+- Compiling takes 10 seconds with proofs, and half a second without.

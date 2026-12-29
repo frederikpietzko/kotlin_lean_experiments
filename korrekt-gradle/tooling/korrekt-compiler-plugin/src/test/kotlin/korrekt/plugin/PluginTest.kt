@@ -77,7 +77,7 @@ class PluginTest {
         assertFalse(File(out, "$name/classes").walk().any { it.extension == "class" }, "class files were written")
     }
 
-    @TestFactory fun `proves correct code`(): List<DynamicTest> = listOf(accepted("core"), accepted("honest"), accepted("nulls"), accepted("noparams"), accepted("invariants"), accepted("members"), accepted("products"), accepted("ownership"), accepted("initcalls", "boundary=total"), accepted("boundary", "boundary=total"))
+    @TestFactory fun `proves correct code`(): List<DynamicTest> = listOf(accepted("core"), accepted("honest"), accepted("nulls"), accepted("noparams"), accepted("invariants"), accepted("members"), accepted("products"), accepted("ownership"), accepted("initcalls", "boundary=total"), accepted("boundary", "boundary=total"), accepted("values"), accepted("measure"))
 
     @TestFactory fun `proves code with lambdas`(): List<DynamicTest> = listOf(accepted("lambdas"), accepted("functions"), accepted("trusted", "boundary=total"), accepted("parallel"), accepted("readme", "boundary=total"))
 
@@ -109,8 +109,21 @@ class PluginTest {
         rejected("ownership10", "ensures of tooMuch", unproved = setOf("loopSets", "loopCalls", "callBorrows", "methodBorrows", "methodSwaps", "cursorMoves", "loopBorrows", "nullablePart", "lookedBefore", "borrowedThis", "loopSwaps", "tooMuch")),
         rejected("ownership8", "addsTwo: ensures", "returns", "init check of a at the end", "afterwards a = {", unproved = setOf("addsTwo", "breaksInvariant", "swapped", "forgets", "returnsOld")),
         rejected("initcalls2", "init check of s at the end", "counterexample (executed)", unproved = setOf("forgetsToCount", "losesTheRest")),
+        rejected("values2", "b = true -> returns 1", "t = { value := 0, left := none, right := some", unproved = setOf("wrongNot", "wrongLess", "wrongType", "wrongMirror", "wrongLight", "wrongMeasure")),
+        rejected("nullchecks", "cutOff: null check", unproved = setOf("reassigned", "inOneBranch", "inLoop", "afterLoop", "cutOff", "setToNull", "wrongOne", "onlyOne", "wrongWay")),
+        rejectedLines("measure2"),
+        rejected("early", "x = some 0, n = 0 -> returns 0", unproved = setOf("number", "numberType", "nested", "changes")),
         rejected("boundary2", "precondition its unverified callers", options = listOf("boundary=total")),
     )
+
+    @Test fun `names the proofs that are not finished in time`() {
+        val c = compile("core", "timeout=1", into = "timeout")
+        assertTrue(c.exit != ExitCode.OK && c.errors.isNotEmpty() && c.errors.all { "the proof was not finished after 1 s" in it }, c.errors.joinToString("\n"))
+        // Which ones are finished is known from this file, because Lean prints nothing before the end.
+        compile("core", into = "finished")
+        val lean = File(out, "finished/lean")
+        assertEquals(Regex("theorem (\\S+\\.proof)").findAll(File(lean, "Auto.lean").readText()).map { it.groupValues[1] }.toSet(), File(lean, "done.txt").readLines().toSet())
+    }
 
     /** Names that would silently change their meaning in Lean. */
     @TestFactory fun `is not confused by names`(): List<DynamicTest> = listOf(rejected("capture", unproved = setOf("pick")), rejected("capture2", unproved = setOf("next")), accepted("capture3"))
@@ -152,6 +165,7 @@ class PluginTest {
     /** Two references to one object would make the JVM and Lean disagree. If the ownership check allowed that somewhere, some of these programs should show it. */
     @Test fun `mutable objects behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffobjects")
     @Test fun `borrowed objects behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffborrows")
+    @Test fun `null checks behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffnulls")
 
     @Test fun `lambdas behave in Lean as on the JVM`() = objectsAsOnTheJvm("difflambdas")
     @Test fun `returns out of lambdas behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffreturns")

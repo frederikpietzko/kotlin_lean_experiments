@@ -13,10 +13,13 @@ const val LEAN_VERSION = "4.37.1"
 
 class LeanMessage(val severity: String, val line: Int, val text: String)
 class LeanRun(val module: String, val messages: List<LeanMessage>, val exit: Int, val millis: Long) {
+    val timedOut get() = exit == TIMEOUT
     val errors get() = messages.filter { it.severity == "error" }
 }
 
 class LeanFailure(message: String) : Exception(message)
+
+private const val TIMEOUT = 124
 
 fun sha256(parts: List<String>): String {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -65,13 +68,13 @@ class LeanToolchain(private val home: File, private val work: File, cache: File)
         environment()["PATH"] = File(home, "bin").path + File.pathSeparator + environment()["PATH"].orEmpty()
     }
 
-    /** Exit code and combined output. Exit code 124 stands for a timeout. */
+    /** Exit code and combined output. [TIMEOUT] stands for a timeout. */
     private fun process(cmd: List<String>, timeoutSec: Long): Pair<Int, String> {
         work.mkdirs()
         val p = builder(cmd).redirectErrorStream(true).start(); p.outputStream.close()
         val out = StringBuilder()
         val reader = thread { p.inputStream.bufferedReader().forEachLine { synchronized(out) { out.appendLine(it) } } }
-        if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) { p.destroyForcibly(); reader.join(1000); return 124 to synchronized(out) { out.toString() } }
+        if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) { p.destroyForcibly(); reader.join(1000); return TIMEOUT to synchronized(out) { out.toString() } }
         reader.join()
         return p.exitValue() to out.toString()
     }
@@ -88,7 +91,7 @@ class LeanToolchain(private val home: File, private val work: File, cache: File)
                 jsonString(l, "data"),
             )
         }
-        val messages = if (exit == 124) received + LeanMessage("error", 0, "timed out after $timeoutSec s") else received
+        val messages = if (exit == TIMEOUT) received + LeanMessage("error", 0, "timed out after $timeoutSec s") else received
         val silent = exit != 0 && messages.none { it.severity == "error" } // for example a crash
         return LeanRun(module, if (silent) messages + LeanMessage("error", 0, "Lean stopped with exit code $exit: ${out.take(500)}") else messages, exit, (System.nanoTime() - start) / 1_000_000)
     }
@@ -114,7 +117,7 @@ class LeanToolchain(private val home: File, private val work: File, cache: File)
         }
         val (exit, out) = process(listOf(File(home, "bin/lake").path, "comparator", "--config=$config", "--challenge-from-export=$c", "--solution-from-export=$s", "--inadvisably-no-sandbox"), 300)
         c.delete(); s.delete()
-        return if (exit == 0) null else if (exit == 124) "it did not finish in time" else out.lines().filter { "WARNING" !in it }.joinToString(" ").take(600)
+        return if (exit == 0) null else if (exit == TIMEOUT) "it did not finish in time" else out.lines().filter { "WARNING" !in it }.joinToString(" ").take(600)
     }
 
     private fun jsonString(l: String, key: String): String {

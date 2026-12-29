@@ -62,7 +62,7 @@ class Verifier(private val claims: Claims, private val files: List<IrFile>, priv
             return null
         }
         val theorems = contracts.map { "${it.name}.verified" }
-        val auto = inBackground { lean.check("Auto") }
+        val auto = inBackground { lean.check("Auto", timeoutSec = options.timeout) }
         lean.check("Challenge")
         // What has to be proved is exported and kept in memory before any hand-written Lean gets to run.
         val challenge = lean.export("Challenge", theorems)
@@ -71,9 +71,14 @@ class Verifier(private val claims: Claims, private val files: List<IrFile>, priv
         for ((f, run) in proofFiles.zip(hand)) for (m in run.messages.filter { it.severity == "error" || "declaration uses `sorry`" in it.text }) {
             ok = false; reporter.error(f.source.path, maxOf(1, m.line - 4), 1, "proof does not check: ${m.text.take(900)}")
         }
-        val (located, general) = auto().errors.partition { it.line >= contractAt.firstKeyOrMax() } // general: a timeout or a crash of Lean
-        for (m in general) { ok = false; reporter.error("Lean could not finish the automatic proofs, so functions without a message of their own may be unproved too: ${m.text.take(500)}") }
-        val open = located.groupBy({ m -> contractAt.headMap(m.line + 1).let { it[it.lastKey()]!! } }, { it.text })
+        val run = auto()
+        val (located, general) = run.errors.partition { it.line >= contractAt.firstKeyOrMax() } // general: a timeout or a crash of Lean
+        val open = located.groupBy({ m -> contractAt.headMap(m.line + 1).let { it[it.lastKey()]!! } }, { it.text }).toMutableMap()
+        fun plain(name: String) = name.replace(Regex("[«»]"), "")
+        val done = File(work, "done.txt").let { if (it.exists()) it.readLines().map(::plain).toSet() else emptySet() } // written by `kt_report`
+        val unfinished = if (run.timedOut) automatic.filter { it !in open && plain("${it.name}.proof") !in done } else emptyList()
+        for (c in unfinished) open[c] = listOf("the proof was not finished after ${options.timeout} s, so nobody knows if it is right; split the function, or make its contract shorter")
+        if (unfinished.isEmpty()) for (m in general) { ok = false; reporter.error("Lean could not finish the automatic proofs, so functions without a message of their own may be unproved too: ${m.text.take(500)}") }
         if (open.isNotEmpty()) { ok = false; explain(open) }
         if (!ok) return null
 

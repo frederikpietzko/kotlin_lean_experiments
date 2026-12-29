@@ -151,9 +151,6 @@ class Core(val files: List<IrFile>) {
     fun isComparable(t: IrType): Boolean = !hasFunctions(t) && !isMutable(t) || !hasFunctions(t) && t.nonNull().classOrNull!!.owner.let { c -> !isPlain(c) && fields(c).all { isComparable(it.second) } }
     /** The field with the new state of [p] in what a function returns. The prime keeps it apart from `result` and from other parameters. */
     fun outName(p: IrValueParameter) = when { p.kind != IrParameterKind.Regular -> "self'"; p.name.asString() == "result" -> "result'"; else -> lid(p.name.asString()) }
-    /** Lean cannot derive equality for structures that contain themselves. */
-    fun hasEquality(t: IrType, seen: Set<IrClass> = emptySet()): Boolean = t.nonNull().classOrNull?.owner?.let { c ->
-        c !in classes || c in seen || !hasFunctions(t) && !isNested(c) && (listOf(c) + c.sealedSubclasses.map { it.owner }).all { k -> fields(k).all { hasEquality(it.second, seen + c) } } } ?: true
     /** Does a class that is no sealed hierarchy contain itself, as in `class Node(var next: Node?)`? */
     fun isNested(c: IrClass) = c.modality != Modality.SEALED && root(c) == null && fields(c).any { it.second.nonNull().classOrNull?.owner == c }
 
@@ -354,7 +351,7 @@ class Core(val files: List<IrFile>) {
                     subs.firstOrNull { it.modality == Modality.SEALED }?.let { fail(it, "nested sealed hierarchies are not supported yet") }
                     appendLine("inductive $n where")
                     for (s in subs) appendLine("  | ${lid(s.name.asString())}" + fields(s).joinToString("") { (f, t) -> " (${lid(f)} : ${type(t, s)})" })
-                    if (!open) appendLine("deriving Repr, DecidableEq")
+                    if (!open) appendLine(equality(n, subs))
                     val recursive = subs.any { s -> fields(s).any { type(it.second, s).contains(n) } }
                     for (s in subs) {
                         val k = lid(s.name.asString()); val fs = fields(s)
@@ -394,7 +391,7 @@ class Core(val files: List<IrFile>) {
                     fs.firstOrNull { (_, t) -> !t.isNullable() && t.classOrNull?.owner == c }?.let { fail(c, "${c.name}.${it.first} always needs another ${c.name}, so no object can be created; make it nullable") }
                     appendLine("@[grind ext] structure $n where")
                     fs.forEach { (f, t) -> appendLine("  ${lid(f)} : ${type(t, c)}") }
-                    if (!open) appendLine("deriving Repr" + if (hasEquality(c.defaultType)) ", DecidableEq" else "")
+                    if (!open) appendLine(equality(n, listOf(c)))
                     if (nested) {
                         for ((f, t) in fs) if (t.nonNull().classOrNull?.owner == c) {
                             appendLine("theorem $n.${lid(f)}_smaller' (x : $n) : sizeOf x.${lid(f)} < sizeOf x := by cases x; simp; omega\ngrind_pattern $n.${lid(f)}_smaller' => x.${lid(f)}")
@@ -406,6 +403,23 @@ class Core(val files: List<IrFile>) {
             }
             if (c !in late) emitInvariant(c)
         }
+    }
+
+    /** How to compare values of the type [n]. Lean derives that, but not for a type that contains an `Option` of itself. */
+    private fun equality(n: String, cases: List<IrClass>): String {
+        if (cases.none { s -> fields(s).any { type(it.second, s) == "(Option $n)" } }) return "deriving Repr, DecidableEq"
+        fun pattern(s: IrClass, x: String) = con(s) + fields(s).indices.joinToString("") { " $x$it" }
+        val same = cases.map { s ->
+            val fs = fields(s)
+            if (fs.isEmpty()) return@map "  | ${con(s)}, ${con(s)} => isTrue rfl"
+            "  | ${pattern(s, "x")}, ${pattern(s, "y")} =>\n" + fs.mapIndexedNotNull { i, (_, t) -> when (type(t, s)) {
+                n -> "    have : Decidable (x$i = y$i) := $n.decEq' x$i y$i\n"
+                "(Option $n)" -> "    have : Decidable (x$i = y$i) := match x$i, y$i with | none, none => isTrue rfl | some a, some b => Kt.someEq ($n.decEq' a b) | none, some _ => isFalse nofun | some _, none => isFalse nofun\n"
+                else -> null
+            } }.joinToString("") + "    decidable_of_iff (${fs.indices.joinToString(" ∧ ") { "x$it = y$it" }}) (by rw [${con(s)}.injEq])"
+        }
+        val different = cases.flatMap { a -> cases.filter { it != a }.map { b -> "  | ${con(a)}${fields(a).joinToString("") { " _" }}, ${con(b)}${fields(b).joinToString("") { " _" }} => isFalse nofun" } }
+        return "deriving Repr\ndef $n.decEq' : (x y : $n) → Decidable (x = y)\n${(same + different).joinToString("\n")}\ninstance : DecidableEq $n := $n.decEq'"
     }
 
     /** A random value of [s]; [top] is the type that is being defined, [depth] the remaining depth, or null if no further value of [top] fits. */

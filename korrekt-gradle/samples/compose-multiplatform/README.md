@@ -46,7 +46,7 @@ To run it, install a simulator with `xcodebuild -downloadPlatform iOS` (several 
 
 ## Cons and limits
 
-- Slowest successful proof of the samples, about 14 seconds. Every change to the core costs that.
+- The proof takes about 15 seconds, a lot for 36 lines of code. Every change to the core costs that.
 - Whoever builds the iOS app needs Java **and** Lean on the Mac.
 - Formatting (`"3.66 €"`) and parsing are outside of the core, because strings are.
 - If a function has an `ensures`, its callers only know that contract. Laws over several steps are then often out of reach.

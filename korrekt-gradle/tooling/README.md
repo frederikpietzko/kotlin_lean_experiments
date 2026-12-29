@@ -44,6 +44,7 @@ Every compilation of the module now includes the proofs. `./gradlew korrektVerif
 |---|---|
 | `-Pkorrekt.verify=false` | Compiles without proofs and prints a warning |
 | `-Pkorrekt.reuse=false` | Proves again instead of trusting earlier results in `.gradle/korrekt` |
+| `-Pkorrekt.timeout=30` | Stops the automatic proofs after 30 seconds instead of five minutes, and says which functions are not finished, with a counterexample if there is one. Useful while you work: a wrong claim often takes much longer than a right one |
 | `-Pkorrekt.leanHome=…` or `LEAN_HOME` | Where Lean is. Otherwise mise, elan and `PATH` are searched |
 
 ## Contracts
@@ -73,11 +74,13 @@ for (i in 0 until n) {
 }
 ```
 
-- `decreases { … }` is needed for `while` loops and recursion. It names something that gets smaller.
+- `decreases { … }` is needed for `while` loops and recursion. It names something that gets smaller: a number, or a value that contains itself, such as a list. It cannot call functions. Keep the number in a variable, and say in an invariant what it stands for ([example](../samples/log-merge/core/src/main/kotlin/logs/core/Sort.kt)).
 - Without any contract, these are still proved: no overflow, no division by zero, no failing `!!`, no `throw` that can be reached, every `init` check holds, everything terminates.
 - A function that is a single expression and has no `ensures` is its own contract: callers know its value. With an `ensures`, callers know **only** the contract.
 - A **law** is a function that nobody calls and that returns true: `ensures { r: Boolean -> r }`. Use it for rules about several calls, such as "backspace undoes a digit".
 - "If … then" is written as `r !is Booked || …`.
+- **"For all x"** does not exist, but a function can have one more parameter that it never looks at. Its contract then holds for every value: `ensures { r: Entry? -> count(r, any) == old(count(list, any)) }` with `any: Line` says that no line gets lost. The [log merge](../samples/log-merge/README.md#for-every-possible-line) shows it.
+- `if (x == null || y == null) return …` at the start helps the prover more than one long condition with `&&`, because it knows both values from there on.
 
 ### When a proof fails
 
@@ -272,7 +275,7 @@ Each line was tried out. Everything in the right column gives a compile error wi
 **Checked independently:** the statements are fixed before any hand-written Lean runs. At the end, Lean's `comparator` replays all proofs in a fresh kernel, compares the statements, and allows only Lean's three standard axioms. Five test cases try to cheat (`sorry`, own axioms, changed statements, a forged proof term), and all are rejected.
 
 **Has to be right:**
-- **The translation from Kotlin to Lean** (about 2,300 lines of Kotlin and 600 lines of Lean). If it misreads Kotlin, a proof is about different code. Tests compare it with the JVM on about 105,000 calls. The only differences are the 1,021 calls where the JVM wraps around, which the model reports as an overflow on purpose.
+- **The translation from Kotlin to Lean** (about 2,400 lines of Kotlin and 800 lines of Lean). If it misreads Kotlin, a proof is about different code. Tests compare it with the JVM on about 154,000 calls. The only differences are the 1,021 calls where the JVM wraps around, which the model reports as an overflow on purpose.
 - **The ownership check** (another 700 lines of Kotlin). In Lean, objects are values without an identity. If the check allowed a second reference to something that changes, a false statement could be proved. More on that below.
 - **The checks for several threads** (570 lines of Kotlin), and `Guarded` and `parallel` themselves (240 lines). If they let something through, two threads could use an object at the same time, and the proofs would say nothing about the result.
 - Lean's kernel, the Kotlin compiler after the plugin, and the machine.
@@ -293,7 +296,8 @@ Each line was tried out. Everything in the right column gives a compile error wi
 - **`Guarded` and `parallel` at run time.** 19 tests on the JVM and native. Nine mistakes were put into them on purpose, and the tests notice all of them.
 - **Broken on purpose.** About 160 rules of these checks and of the code for lambdas were removed or changed, one at a time. In the first runs, about 30 of them went unnoticed. Now each of them has a test, or turned out to be unnecessary and is gone.
 - **Mistakes that were found, all fixed and with tests:**
-  - *False statements could be proved.* Two of these mistakes were older than the lambdas: `break@outer` was treated like `break`, and the left side of `&&` and `||` ran twice in Lean if it changed something. The third one was new: `if (c) { n = 5 } else return@let 1` lost the `n = 5`. The first random programs did not find it, because they had only simple returns.
+  - *False statements could be proved.* Two of these mistakes were older than the lambdas: `break@outer` was treated like `break`, and the left side of `&&` and `||` ran twice in Lean if it changed something. One was new: `if (c) { n = 5 } else return@let 1` lost the `n = 5`. The first random programs did not find it, because they had only simple returns.
+  - *The worst one was in the very first version*, and survived all tests named above. It only came to light when the samples needed better null checks, and these were compared with the JVM on random programs of their own. If the block after `if (x == null)` or `if (x !is A)` had several statements and ended with a `return`, Lean could take the last ones for the code *after* the `if`. The two cases were swapped, and a false statement about them could be proved. The cause was one missing space in the generated code. None of the samples was affected: with the corrected translation, all of them were proved again from scratch.
   - *Data races got through.* The first version of the check for `@Portable` and `Guarded` passed all its tests, and still had more than a dozen gaps, for example `look(Counter::inc)`, a `var` in a superclass, or a `(Any) -> Unit` in the place of an `(Account) -> Unit`. Removing rules one by one cannot find a rule that is missing. The attacks by hand did.
   - *`parallel` in a thread pool* could run unrelated tasks while it waited, and these failed because they seemed to use a `Guarded` twice.
 
@@ -311,12 +315,12 @@ After that many finds in one day, more are to be expected, above all in the chec
 - Configuration cache, build cache and parallel builds work. Contracts and `.lean` files are inputs of the compilation.
 - In a multiplatform module every target is verified. The targets share the result if the code is the same.
 - Test source sets are not verified.
-- Limits per proof step are counted in work, not in time, so the result does not depend on how busy the machine is. Exception: a file is stopped after five minutes.
+- Limits per proof step are counted in work, not in time, so the result does not depend on how busy the machine is. Exception: the automatic proofs of a module are stopped after five minutes (`-Pkorrekt.timeout`). The message then names every function whose proof was not finished.
 
 ## Tests
 
 `./gradlew -p tooling check` (about 3 minutes) runs
 
-- 83 tests of the compiler plugin: correct code, wrong code, cheating proofs, 678 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, and modules that use a core from another module,
+- 91 tests of the compiler plugin: correct code, wrong code, cheating proofs, 681 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, and modules that use a core from another module,
 - 10 tests of `Guarded` and `parallel` on the JVM, and 9 on native targets,
 - 10 tests of the Gradle plugin, which are separate builds with the published artifacts.
