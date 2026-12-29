@@ -1,0 +1,39 @@
+if (current.level >= 1000)
+---
+if (current.level > 1000)
+===
+current.level - 1000))
+---
+current.level - 999))
+===
+(missing + policy.perSecond - 1) / policy.perSecond
+---
+missing / policy.perSecond
+===
+(missing + policy.perSecond - 1) / policy.perSecond
+---
+(missing + policy.perSecond) / policy.perSecond
+===
+if (level < limit) level else limit, time)
+---
+level, time)
+===
+if (level < limit) level else limit, time)
+---
+if (level < limit) level else limit, now)
+===
+if (now.millis > bucket.updated.millis) now else bucket.updated
+---
+now
+===
+val missing = 1000 - current.level
+---
+val missing = 1001 - current.level
+===
+    val level = bucket.level + (time.millis - bucket.updated.millis) * policy.perSecond
+---
+    val level = bucket.level + (time.millis - bucket.updated.millis) * policy.capacity
+===
+ = Bucket(policy.capacity * 1000, now)
+---
+ = Bucket(policy.capacity * 100, now)

@@ -1,0 +1,54 @@
+    if (w.grams <= free) return Fits(free - w.grams)
+---
+    if (w.grams < free) return Fits(free - w.grams)
+===
+return TooHeavy(if (free < 0) w.grams else w.grams - free)
+---
+return TooHeavy(w.grams - free)
+===
+        sum += base
+---
+        sum += days
+===
+    if (list == null) return Removed(0, null)
+---
+    if (list == null) return Removed(1, null)
+===
+return Removed(list.grams, rest)
+---
+return Removed(list.grams, null)
+===
+    list.next = removed.rest
+---
+===
+    removed.rest = list
+---
+===
+        if (!fits(w)) return false
+---
+===
+        item.next = items
+---
+===
+        val item = Item(id, w.grams)
+---
+        val item = Item(0, w.grams)
+===
+        weight -= removed.grams
+---
+===
+    if (k !in 0..1000 || from.n < k || to.n > 1000) return false
+---
+    if (k !in 0..1000 || to.n > 1000) return false
+===
+parallel({ a.n += 1 }, { b.n += 2 })
+---
+parallel({ a.n += 1 }, { a.n += 2 })
+===
+else if (allowed(b)) b else null
+---
+else null
+===
+    if (k !in 0..1000 || from.n < k || to.n > 1000) return false
+---
+    if (k !in 0..1000 || from.n < k || to.n >= 0) return false

@@ -1,0 +1,131 @@
+if (state == State.CLOSED) return Permit(round)
+---
+if (state == State.CLOSED) return Permit(0)
+===
+        if (now >= retryAt) start(State.HALF_OPEN, now)
+---
+        if (now > retryAt) start(State.HALF_OPEN, now)
+===
+        if (now >= retryAt) start(State.HALF_OPEN, now)
+---
+        if (state == State.OPEN && now >= retryAt) start(State.HALF_OPEN, now)
+===
+        if (now >= retryAt) start(State.HALF_OPEN, now)
+---
+        if (now >= retryAt) start(State.CLOSED, now)
+===
+        if (state == State.OPEN || started == settings.trials) return null
+---
+        if (state == State.OPEN) return null
+===
+        if (state == State.OPEN || started == settings.trials) return null
+---
+        if (started == settings.trials) return null
+===
+        if (state == State.OPEN || started == settings.trials) return null
+---
+        if (state == State.OPEN || started == 1) return null
+===
+        started++
+        return Permit(round)
+---
+        return Permit(round)
+===
+        started++
+        return Permit(round)
+---
+        started++
+        return Permit(round + 1)
+===
+        if (!counts(permit)) return
+---
+===
+        if (!counts(permit)) return
+---
+        if (permit.round != round) return
+===
+        if (isFailure(status)) {
+---
+        if (!isFailure(status)) {
+===
+if (state == State.HALF_OPEN || failures + 1 == settings.maxFailures) start(State.OPEN, now) else failures++
+---
+if (failures + 1 == settings.maxFailures) start(State.OPEN, now) else failures++
+===
+if (state == State.HALF_OPEN || failures + 1 == settings.maxFailures) start(State.OPEN, now) else failures++
+---
+if (state == State.HALF_OPEN || failures + 2 == settings.maxFailures) start(State.OPEN, now) else failures++
+===
+if (state == State.HALF_OPEN || failures + 1 == settings.maxFailures) start(State.OPEN, now) else failures++
+---
+if (state == State.HALF_OPEN || failures + 1 == settings.maxFailures) start(State.OPEN, now)
+===
+            if (state == State.CLOSED) failures = 0
+            else if
+---
+            if
+===
+if (state == State.CLOSED) failures = 0
+---
+if (state == State.CLOSED) failures = failures
+===
+if (succeeded + 1 == settings.trials) start(State.CLOSED, now) else succeeded++
+---
+start(State.CLOSED, now)
+===
+if (succeeded + 1 == settings.trials) start(State.CLOSED, now) else succeeded++
+---
+if (succeeded + 1 == settings.trials) start(State.CLOSED, now)
+===
+if (succeeded + 1 == settings.trials) start(State.CLOSED, now) else succeeded++
+---
+if (succeeded == settings.trials) start(State.CLOSED, now) else succeeded++
+===
+        state = next
+---
+        state = State.OPEN
+===
+        retryAt = if (now > Long.MAX_VALUE - settings.pause) Long.MAX_VALUE else now + settings.pause
+---
+        retryAt = now + settings.pause
+===
+        retryAt = if (now > Long.MAX_VALUE - settings.pause) Long.MAX_VALUE else now + settings.pause
+---
+===
+        round = if (round == Long.MAX_VALUE) 0 else round + 1
+---
+===
+        round = if (round == Long.MAX_VALUE) 0 else round + 1
+---
+        round++
+===
+        failures = 0
+        started = 0
+---
+        started = 0
+===
+        started = 0
+        succeeded = 0
+    }
+---
+        succeeded = 0
+    }
+===
+        started = 0
+        succeeded = 0
+    }
+---
+        started = 0
+    }
+===
+permit.round == round && (
+---
+(
+===
+return { it in first..last }
+---
+return { it in first until last }
+===
+= { a(it) || b(it) }
+---
+= { a(it) && b(it) }

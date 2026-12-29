@@ -1,0 +1,138 @@
+Bucket(limits.upTo, buckets(limits.next))
+---
+Bucket(limits.upTo, null)
+===
+    if (value <= list.upTo) {
+---
+    if (value < list.upTo) {
+===
+        list.count++
+        return true
+---
+        return true
+===
+        list.count++
+        return true
+---
+        list.count++
+        return false
+===
+        list.count++
+        return true
+    }
+---
+        list.count++
+    }
+===
+    return count(@Exclusive list.next, value, limits?.next, any)
+---
+    return count(@Exclusive list, value, limits, any)
+===
+    return count(@Exclusive list.next, value, limits?.next, any)
+---
+    return false
+===
+Counts(list.upTo, list.count, copy(
+---
+Counts(list.upTo, 0, copy(
+===
+    return if (list == null) null else Counts(list.upTo, list.count, copy(@Borrow list.next, limits?.next, any))
+---
+    return null
+===
+    list.count = 0
+---
+===
+    clear(@Exclusive list.next, limits?.next)
+---
+===
+        if (total == MAX_VALUES) return false
+---
+===
+        if (!count(@Exclusive buckets, value, limits, value)) over++
+---
+        count(@Exclusive buckets, value, limits, value)
+===
+        if (!count(@Exclusive buckets, value, limits, value)) over++
+---
+        if (count(@Exclusive buckets, value, limits, value)) over++
+===
+        total++
+---
+===
+Snapshot(copy(@Borrow buckets, limits, 0), over, total)
+---
+Snapshot(copy(@Borrow buckets, limits, 0), over, total + 1)
+===
+        clear(@Exclusive buckets, limits)
+        over = 0
+---
+        over = 0
+===
+        over = 0
+        total = 0
+---
+        total = 0
+===
+        val all = snapshot()
+        clear(@Exclusive buckets, limits)
+        over = 0
+        total = 0
+        return all
+---
+        clear(@Exclusive buckets, limits)
+        over = 0
+        total = 0
+        return snapshot()
+===
+        if (!sameLimits(counts, other.counts) || other.total > MAX_VALUES - total) return null
+---
+        if (other.total > MAX_VALUES - total) return null
+===
+        if (!sameLimits(counts, other.counts) || other.total > MAX_VALUES - total) return null
+---
+        if (!sameLimits(counts, other.counts)) return null
+===
+both(counts, other.counts), over + other.over
+---
+both(counts, other.counts), over
+===
+both(counts, other.counts), over + other.over
+---
+counts, over + other.over
+===
+find(counts, share(total, perMille))
+---
+find(counts, total)
+===
+if (perMille !in 1..1000 || total == 0L) return null
+---
+if (perMille !in 1..999 || total == 0L) return null
+===
+    return (total * perMille + 999) / 1000
+---
+    return total * perMille / 1000
+===
+    return (total * perMille + 999) / 1000
+---
+    return total / 1000 * perMille
+===
+Counts(a.upTo, a.count + b.count, both(a.next, b.next))
+---
+Counts(a.upTo, a.count + a.count, both(a.next, b.next))
+===
+Counts(a.upTo, a.count + b.count, both(a.next, b.next))
+---
+Counts(a.upTo, a.count + b.count, both(a.next, a.next))
+===
+    if (counts.count >= wanted) return counts.upTo
+---
+    if (counts.count > wanted) return counts.upTo
+===
+    return find(counts.next, wanted - counts.count)
+---
+    return find(counts.next, wanted)
+===
+    if (value <= list.upTo) {
+---
+    if (list.next == null && value <= list.upTo) {

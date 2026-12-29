@@ -1,0 +1,122 @@
+if (quantity == 0 || !accepts(price)) return null
+---
+if (quantity == 0) return null
+===
+if (order.open > quantity) quantity else order.open, null)
+---
+order.open, null)
+===
+Trade(order.id, order.price(), if
+---
+Trade(order.id, price, if
+===
+        order.open -= quantity
+---
+===
+        best = order
+        return trade
+---
+        return trade
+===
+        best = order
+        return trade
+---
+        best = order.next
+        return trade
+===
+    best = order.next
+    size--
+---
+    best = order.next
+===
+    best = order.next
+    size--
+---
+    size--
+===
+trade(price, quantity - trade.quantity)
+---
+trade(price, quantity)
+===
+    if (taken.open > 0) size--
+---
+    size--
+===
+    return if (buying) order.price() >= price else
+---
+    return if (buying) order.price() > price else
+===
+    return if (buying) order.price() >= price else order.price() <= price
+---
+    return order.price() <= price
+===
+        val order = Order(id, own.rankOf(price), waiting)
+---
+        val order = Order(id, own.rankOf(price), quantity)
+===
+        val order = Order(id, own.rankOf(price), waiting)
+---
+        val order = Order(id, other.rankOf(price), waiting)
+===
+        own.best = insert(own.best, order)
+        own.size++
+---
+        other.best = insert(other.best, order)
+        other.size++
+===
+        own.size++
+---
+===
+    val trades = other.trade(price, quantity)
+---
+    val trades = own.trade(price, quantity)
+===
+    if (list == null || new.rank < list.rank) {
+---
+    if (list == null || new.rank <= list.rank) {
+===
+        new.next = list
+        return new
+---
+        return new
+===
+    list.next = insert(rest, new)
+---
+    insert(rest, new)
+===
+    if (list.id == id) return Taken(list.next, list.open)
+---
+    if (list.id == id) return Taken(null, list.open)
+===
+    list.next = taken.rest
+---
+===
+match(@Exclusive purchases, @Exclusive sales, lastId
+---
+match(@Exclusive purchases, @Exclusive purchases, lastId
+===
+        else match(@Exclusive sales, @Exclusive purchases, lastId
+---
+        else match(@Exclusive purchases, @Exclusive sales, lastId
+===
+        lastId++
+---
+===
+if ((if (buying) purchases.size else sales.size) == MAX_WAITING)
+---
+if (sales.size == MAX_WAITING)
+===
+        return if (open > 0) open else sales.cancel(id)
+---
+        return open
+===
+if (price !in 1..MAX_PRICE) return Refused
+---
+if (price !in 0..MAX_PRICE) return Refused
+===
+        if (quantity !in 1..MAX_QUANTITY) return Refused(Reason.BAD_QUANTITY)
+---
+===
+        return if (best == null) null else -best.rank
+---
+        return if (best == null) null else best.rank

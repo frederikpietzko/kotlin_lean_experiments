@@ -1,0 +1,155 @@
+        val entry = rest
+        rest = entry.next
+        entry.next = a
+        a = b
+        b = entry
+---
+        val entry = rest
+        rest = entry.next
+        entry.next = b
+        b = entry
+===
+        rest = entry.next
+        entry.next = a
+        a = b
+---
+        rest = entry.next
+        a = b
+===
+        entry.next = a
+        a = b
+        b = entry
+---
+        entry.next = a
+        b = entry
+===
+    return Halves(a, b)
+---
+    return Halves(b, a)
+===
+    return Halves(a, b)
+---
+    return Halves(a, null)
+===
+    return Halves(a, b)
+---
+    return Halves(a, a)
+===
+if (y == null || x != null && fits(@Borrow x, @Borrow y, up)) {
+---
+if (y == null || x != null && !fits(@Borrow x, @Borrow y, up)) {
+===
+if (y == null || x != null && fits(@Borrow x, @Borrow y, up)) {
+---
+if (y == null || x != null && fits(@Borrow x, @Borrow y, true)) {
+===
+if (y == null || x != null && fits(@Borrow x, @Borrow y, up)) {
+---
+if (x != null) {
+===
+    while (x != null || y != null) {
+---
+    while (x != null && y != null) {
+===
+            y = entry.next
+            entry.next = done
+            done = entry
+---
+            y = entry.next
+            done = entry
+===
+            y = entry.next
+            entry.next = done
+            done = entry
+---
+            y = entry.next
+===
+        open--
+---
+===
+    if (size < 2) return list
+---
+    if (size < 3) return list
+===
+    if (size < 2) return list
+---
+    if (size < 1) return list
+===
+        a = sort(a, size / 2, !up, any)
+        b = sort(b, size - size / 2, !up, any)
+---
+        a = sort(a, size / 2, !up, any)
+===
+        a = sort(a, size / 2, !up, any)
+        b = sort(b, size - size / 2, !up, any)
+---
+        a = sort(a, size / 2, up, any)
+        b = sort(b, size - size / 2, up, any)
+===
+parallel({ a = sort(a, size / 2, !up, any) }, { b = sort(b, size - size / 2, !up, any) })
+---
+parallel({ a = sort(a, size / 2, !up, any) }, { a = sort(a, size - size / 2, !up, any) })
+===
+parallel({ a = sort(a, size / 2, !up, any) }, { b = sort(b, size - size / 2, !up, any) })
+---
+parallel({ a = sort(a, size / 2, !up, any) }, { b = merge(a, b, size, !up, any) })
+===
+parallel({ a = sort(a, size / 2, !up, any) }, { b = sort(b, size - size / 2, !up, any) })
+---
+parallel({ a = sort(a, size / 2, !up, any) }, { b = sort(b, size - size / 2, up, any) })
+===
+    return merge(a, b, size, !up, any)
+---
+    return merge(a, b, size, up, any)
+===
+    return merge(a, b, size, !up, any)
+---
+    return merge(a, a, size, !up, any)
+===
+        if (time != other.time) return time < other.time
+---
+        if (time != other.time) return time > other.time
+===
+        if (server != other.server) return server < other.server
+---
+===
+        return number < other.number
+---
+        return number <= other.number
+===
+        if (size == MAX_LINES) return false
+---
+===
+        entry.next = first
+        first = entry
+---
+        first = entry
+===
+        sorted = size == 1
+---
+===
+        sorted = size == 1
+---
+        sorted = false
+===
+            first = sort(first, size, true, any)
+---
+            first = sort(first, size, false, any)
+===
+        first = entry.next
+        size--
+---
+        size--
+===
+        first = entry.next
+        size--
+---
+        first = entry.next
+===
+        return number < other.number
+---
+        return number > other.number
+===
+        return number < other.number
+---
+        return false
