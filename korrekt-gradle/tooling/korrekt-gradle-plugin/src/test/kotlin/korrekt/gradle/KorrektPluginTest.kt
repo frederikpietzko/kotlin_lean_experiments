@@ -128,7 +128,61 @@ class KorrektPluginTest {
         gradle("compileKotlin${native.replaceFirstChar { it.uppercase() }}").buildAndFail().shows("reset borrows this object and may change it: write '@Exclusive' in front of it")
     }
 
+    /** Two modules: the app only sees what the plugin left in the compiled core. */
+    private fun appAndCore(kind: String, sources: String, more: String) {
+        File(dir, "src").deleteRecursively()
+        file("settings.gradle.kts", File(dir, "settings.gradle.kts").readText() + "\ninclude(\"core\", \"app\")")
+        file("build.gradle.kts", "plugins { kotlin(\"$kind\") version \"$kotlin\" apply false; id(\"dev.korrekt\") version \"${System.getProperty("korrekt.version")}\" apply false }")
+        file("core/build.gradle.kts", "plugins { kotlin(\"$kind\"); id(\"dev.korrekt\") }\n$more")
+        app(kind, more, "plugins { kotlin(\"$kind\"); id(\"dev.korrekt\") }\nkorrekt { core = false }")
+        file("core/$sources/demo/Counter.kt", """
+            package demo
+            import korrekt.*
+
+            class Counter { var n: Int = 0; private set
+                @Exclusive fun inc() { ensures { n == (if (old(n) < 1000) old(n) + 1 else old(n)) }; if (n < 1000) n++ }
+            }
+            fun new(): Counter = Counter()
+        """)
+    }
+    private fun app(kind: String, more: String, plugins: String) = file("app/build.gradle.kts", "$plugins\n$more\n" + if (kind == "jvm") "dependencies { implementation(project(\":core\")) }" else "kotlin { sourceSets.commonMain.dependencies { implementation(project(\":core\")) } }")
+    private val safe = """
+        package app
+        import demo.*
+        import korrekt.*
+
+        val shared = Guarded(new())
+        fun twice(): Int { shared.change { it.inc(); it.inc() }; return shared.look { it.n } }
+        fun local(): Int { val c = Counter(); c.inc(); return c.n }
+    """
+
+    @Test fun `checks what other modules do with mutable objects`() {
+        appAndCore("jvm", "src/main/kotlin", "")
+        val main = file("app/src/main/kotlin/app/Main.kt", safe)
+        gradle(":app:korrektVerify", "-Pkorrekt.leanHome=${System.getenv("LEAN_HOME") ?: "${System.getProperty("user.home")}/.local/share/mise/installs/lean/4.37.1"}").build().run {
+            shows(":app, jvm: nothing to verify, one thread at a time uses the objects of the core"); assertTrue("can change, and the proofs only hold" !in output, output)
+        }
+        main.appendText("val leaked = new()\n")
+        gradle(":app:compileKotlin").buildAndFail().shows("Main.kt:8:", "a property cannot hold a Counter: other threads could reach it there. Keep a 'Guarded<Counter>' instead")
+        // Without the plugin, the compiler can only say that nobody checks this.
+        app("jvm", "", "plugins { kotlin(\"jvm\") }")
+        gradle(":app:compileKotlin").build().shows("w: ", "the proofs only hold if one thread at a time uses them. Apply the plugin 'dev.korrekt' to this module")
+    }
+
+    @Test fun `checks other modules for every target`() {
+        val native = if (System.getProperty("os.name").startsWith("Mac")) "macosArm64" else "linuxX64"; val compile = ":app:compileKotlin${native.replaceFirstChar { it.uppercase() }}"
+        appAndCore("multiplatform", "src/commonMain/kotlin", "kotlin { jvm(); $native() }")
+        val main = file("app/src/commonMain/kotlin/app/Main.kt", safe)
+        gradle(":app:korrektVerify").build().shows(":app, jvm, $native: nothing to verify, one thread at a time uses the objects of the core")
+        main.appendText("fun later(): () -> Unit { val c = new(); return { c.inc() } }\n")
+        gradle(compile).buildAndFail().shows("Main.kt:8:", "this code may run later or in another thread, so it cannot use 'c'")
+    }
+
     @Test fun `explains a wrong setup`() {
+        buildScript("jvm", more = """korrekt { core = false; packages = listOf("demo") }""")
+        gradle("compileKotlin").buildAndFail().shows("'packages' are the ones to verify, but 'core = false' says that there are none")
+        buildScript("jvm")
+
         gradle("compileKotlin", "-Pkorrekt.leanHome=$dir").buildAndFail().shows("no Lean installation at")
         buildScript("jvm", version = "2.4.20")
         gradle("compileKotlin").buildAndFail().shows("works with Kotlin $kotlin only, but this build uses Kotlin 2.4.20")

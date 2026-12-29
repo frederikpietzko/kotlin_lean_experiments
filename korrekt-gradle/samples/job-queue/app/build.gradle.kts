@@ -2,8 +2,11 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
+    id("dev.korrekt")
     application
 }
+
+korrekt { core = false } // nothing to prove here, but only one thread at a time may use the queue
 
 application { mainClass = "jobs.MainKt" }
 kotlin.compilerOptions.jvmTarget = JvmTarget.JVM_21

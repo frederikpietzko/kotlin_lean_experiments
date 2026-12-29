@@ -37,7 +37,6 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
     /** Class invariants of the `var`s in scope. */
     private val mutable = mutableListOf<String>()
     private var lastTemp = ""
-    private var exprDepth = 0
     /** Inside a loop that contains `return`: the variable that carries the result out of it. */
     private var loopResult: String? = null
     val fname = core.name(fn)
@@ -76,8 +75,8 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
     private fun outName(p: Param) = core.outName(p.at as IrValueParameter)
     private val statements = if (fn is IrConstructor) emptyList() else (fn.body as? IrBlockBody)?.statements ?: fail(fn, "no body")
     val clauses = statements.takeWhile { it.specCall() != null }.map { it.specCall()!! }
-    init { fn.calls().firstOrNull { it.fq().startsWith(DSL) && it.fq() !in clauseNames && it.fq() != OLD }?.let { fail(it, "unknown contract clause ${it.fq()}") } }
-    val recursive = fn.calls().any { it.symbol == fn.symbol }
+    init { fn.calls().firstOrNull { it.symbol.owner.parent !is IrClass && it.fq().startsWith(DSL) && it.fq() !in clauseNames && it.fq() != OLD && it.fq() != PARALLEL }?.let { fail(it, "unknown contract clause ${it.fq()}") } }
+    val recursive = core.callsIn(fn).any { it.symbol == fn.symbol }
 
     // ---------------------------------------------------------------- code
 
@@ -98,9 +97,44 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
         for (s in statements.drop(clauses.size)) env = stmt(s, out, env)
         if (changed.isNotEmpty() && flow.endReachable) out.line("return ${outcome("")}")
         if (out.lines.isEmpty()) out.line("pure ()")
-        val type = if (changed.isEmpty()) "" else "structure $fname.Out where\n" + (if (unit) "" else "  result : $value\n") + changed.joinToString("") { "  ${outName(it)} : ${ty(it.type, it.at)}\n" } + "deriving Repr\n\n"
-        return type + "def $fname$binders : Kt.K $result := do\n" + out.lines.joinToString("\n") + (if (recursive) "\npartial_fixpoint" else "") + "\n"
+        val type = if (changed.isEmpty()) "" else "structure $fname.Out where\n" + (if (unit) "" else "  result : $value\n") + changed.joinToString("") { "  ${outName(it)} : ${ty(it.type, it.at)}\n" } + (if (changed.any { core.hasFunctions(it.type) } || core.hasFunctions(fn.returnType)) "" else "deriving Repr\n") + "\n"
+        return type + "def $fname$binders : Kt.K $result := do\n" + out.lines.joinToString("\n") + (if (recursive) "\npartial_fixpoint" else "") + "\n" +
+            (lifted?.let { "/-- Creates the function value. -/\ndef $fname.fn${binders(captured)} : Kt.K ${ty(it.source.type.nonNull(), fn)} := pure ($fname${args(captured)})\n" } ?: "")
     }
+
+    // ---------------------------------------------------------------- function values
+
+    /** If [fn] was a lambda, what it uses from around it, and its own parameters. */
+    private val lifted = core.lambdas[fn]
+    private val label = if (lifted == null) fn.name.asString() else "the lambda"
+    private val captured = params.take(lifted?.captured ?: 0)
+    private val own = params.drop(captured.size)
+    private fun binders(ps: List<Param>) = ps.joinToString("") { " (${it.lean} : ${ty(it.type, it.at)})" }
+    private fun args(ps: List<Param>) = ps.joinToString("") { " ${it.lean}" }
+    private fun conditions(ps: List<Param>) = ps.mapNotNull { p -> core.invariant(p.type)?.let { p to "$it ${p.lean}" } }
+
+    /** What the code that creates the function value learns about it: for all arguments that passed their `init` checks, it does what the contract of the lambda says. */
+    private fun creation(requires: List<String>): String {
+        return "abbrev $fname.fn.Contract : Prop := ${if (captured.isEmpty()) "" else "∀${binders(captured)}, "}⦃ ${(conditions(captured).map { "Kt.At ${loc(lifted!!.source, "value that this lambda uses")} (${it.second})" } + requires).joinToString(" ∧ ").ifEmpty { "True" }} ⦄ $fname.fn${args(captured)} " +
+            "⦃ fun fn' => Kt.Fn${own.size}${own.joinToString("") { p -> " (${core.invariant(p.type) ?: "fun (_ : ${ty(p.type, p.at)}) => True"})" }} (fun${binders(own)} (r' : ${ty(fn.returnType, fn)}) => $fname.Ens$args r') fn' ∧ $fname.fn${args(captured)} = pure fn' ⦄\n"
+    }
+    private fun created(requires: Int): String {
+        val given = conditions(captured).size; val all = given + requires
+        fun part(i: Int) = if (all == 1) "h" else "h" + ".2".repeat(i) + if (i == all - 1) "" else ".1"
+        val hs = conditions(own).indices.map { "h$it" }; val names = conditions(own).map { it.first }
+        val req = ((0 until given).map { part(it) } + hs + (given until all).map { part(it) }).let { if (it.isEmpty()) "trivial" else if (it.size == 1) it[0] else "⟨${it.joinToString()}⟩" }
+        val intro = (own.map { it.lean } + own.map { p -> names.indexOf(p).let { if (it < 0) "_" else "h$it" } }).let { if (it.isEmpty()) "" else "intro ${it.joinToString(" ")}; " }
+        return "\ntheorem $fname.fn.verified : $fname.fn.Contract := by\n  ${if (captured.isEmpty()) "" else "intro${args(captured)}; "}refine (Kt.triple_iff _ _ _).mpr fun h => (Kt.Returns_iff _ _).mpr ⟨_, rfl, ?_, rfl⟩\n  " +
+            "${intro}exact Kt.Returns.weaken ((Kt.triple_iff _ _ _).mp ($fname.verified$args) $req) (fun r hr => hr.1)"
+    }
+
+    /** `f(..)` for a function value. */
+    private fun invoke(e: IrCall, out: Out, env: Env): String {
+        val ts = core.functionParts(e.arguments[0]!!.type, e)
+        val vs = e.arguments.mapIndexed { i, a -> expr(a!!, out, env, if (i == 0) a.type.nonNull() else ts[i - 1]) }
+        return effect(out, "Kt.call ${loc(e, "call of ${(e.arguments[0] as? IrGetValue)?.symbol?.owner?.name ?: "a function value"}")} ${apply(vs)}")
+    }
+    private fun apply(vs: List<String>) = if (vs.size == 1) vs[0] else "(Kt.app${vs.size - 1} ${vs.joinToString(" ")})"
 
     /** What the function returns in Lean: [v] and the current state of the lent objects. */
     private fun outcome(v: String) = "($fname.Out.mk${if (unit) "" else " $v"}${changed.joinToString("") { " ${rootNames.getValue(Root((it.at as IrValueParameter).symbol))}" }})"
@@ -200,7 +234,7 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
     }
 
     /** Calls and assignments that change objects, apart from [e] itself. If there are any, what was read before has to be written down. */
-    private fun changesInside(e: IrElement): Boolean = e.calls().any { c -> c !== e && (core.isSetter(c) || c.symbol.owner in core.functions && c.symbol.owner.parameters.any { core.mode(c.symbol.owner, it) == Mode.CHANGE }) }
+    private fun changesInside(e: IrElement): Boolean = elements(e).any { c -> c !== e && (c is IrSetValue || c is IrCall && (core.isSetter(c) || c.symbol.owner in core.functions && c.symbol.owner.parameters.any { core.mode(c.symbol.owner, it) == Mode.CHANGE })) }
     private var snapshots = false
     private fun <T> snapshots(e: IrElement, body: () -> T): T { val old = snapshots; snapshots = old || changesInside(e); try { return body() } finally { snapshots = old } }
     private fun snapshot(v: String, out: Out): String { if (!snapshots) return v; val x = fresh("now"); out.line("let $x := $v"); return x }
@@ -221,18 +255,17 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
                 if (init is IrGetValue && !s.isVar && !core.isMutable(s.type) && immutable(init.symbol) && init.type == s.type) { alias[s.symbol] = init.symbol; return env }
                 val v = snapshots(init) { expr(init, out, env, s.type) }
                 if (core.isMutable(s.type)) {
-                    val n = fresh(s.name.asString().replace("tmp\\d+_".toRegex(), "")); own(Root(s.symbol), n, s.type); mayBreak(n, s.type, s, s.name.asString())
+                    val n = fresh(s.name.asString().replace("tmp\\d+_".toRegex(), "").replace("<this>", "self")); own(Root(s.symbol), n, s.type); mayBreak(n, s.type, s, s.name.asString())
                     if (!rename(out, v, "let mut $n ←")) out.line("let mut $n : ${ty(s.type, s)} := $v")
                     return env
                 }
                 if (!s.isVar && v in stable) { names[s.symbol] = v; return env }
-                val n = fresh(s.name.asString().replace("tmp\\d+_".toRegex(), ""))
+                val n = fresh(s.name.asString().replace("tmp\\d+_".toRegex(), "").replace("<this>", "self"))
                 names[s.symbol] = n
                 if (s.isVar) core.invariant(s.type)?.let { mutable += "Kt.At ${loc(s, "init check of ${s.name}")} ($it $n)" }
                 if (s.isVar) out.line("let mut $n : ${ty(s.type, s)} := $v") else if (!rename(out, v, "let $n ←")) out.line("let $n : ${ty(s.type, s)} := $v")
             }
             is IrSetValue -> {
-                if (exprDepth > 0) fail(s, "assignment inside an expression is outside the core subset")
                 val v = snapshots(s.value) { expr(s.value, out, env, s.symbol.owner.type) }
                 if (core.isMutable(s.symbol.owner.type)) { lastTemp = ""; out.line("${rootNames.getValue(Root(s.symbol))} := $v") }
                 else if (!rename(out, v, "${nameOf(s.symbol, s)} ←")) out.line("${nameOf(s.symbol, s)} := $v")
@@ -264,8 +297,11 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
             }
             is IrWhileLoop -> loop(s, out, env)
             is IrDoWhileLoop -> fail(s, "do-while loops are not supported yet")
-            is IrBreak -> out.line("break")
-            is IrContinue -> out.line("continue")
+            is IrBreakContinue -> {
+                // Lean's `break` always leaves the innermost loop.
+                if (s.loop != loops.last().loop) fail(s, "leaving an outer loop is not supported yet; use a variable, or a function of its own with 'return'")
+                if (s is IrBreak) out.line("break") else { loops.last().counter?.let { out.line(it) }; out.line("continue") }
+            }
             is IrThrow -> out.line("Kt.unreachable ${loc(s, "throw")}")
             is IrTypeOperatorCall -> if (s.operator == IrTypeOperator.IMPLICIT_COERCION_TO_UNIT) return stmt(s.argument, out, env) else snapshots(s) { expr(s, out, env, s.type) }
             is IrContainerExpression -> {
@@ -417,11 +453,12 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
         if (e is IrWhen && (e.origin == IrStatementOrigin.ANDAND || e.origin == IrStatementOrigin.OROR)) {
             val and = e.origin == IrStatementOrigin.ANDAND
             val rhs = if (and) e.branches[0].result else e.branches[1].result
-            val scratch = Out(out.indent); val keep = HashSet(used)
+            val scratch = Out(out.indent); val keep = HashSet(used); val before = out.lines.size
             val l = cond(e.branches[0].condition, out, env)
             val r = cond(rhs, scratch, env)
             if (scratch.lines.isEmpty()) return "($l ${if (and) "∧" else "∨"} $r)"
-            used.clear(); used += keep
+            // Start again, with the right side in a branch of its own. What the left side does must not be there twice.
+            used.clear(); used += keep; while (out.lines.size > before) out.lines.removeAt(out.lines.lastIndex)
             return valueOf(e.branches, out, env, e.type) + " = true"
         }
         if (e is IrTypeOperatorCall && e.operator == IrTypeOperator.INSTANCEOF) return instance(e, expr(e.argument, out, env, e.argument.type)) + " = true"
@@ -488,16 +525,19 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
         else -> null
     }
 
-    private fun coerce(v: String, from: IrType, to: IrType, e: IrExpression, out: Out, env: Env): String = when {
+    /** Kotlin accepts a function for `(Int?) -> Int` where one for `(Int) -> Int` is needed. In Lean, these are different types. */
+    private fun sameFunction(from: IrType, to: IrType, e: IrElement) {
+        if (from.isFunctionType() && to.isFunctionType() && ty(from.nonNull(), e) != ty(to.nonNull(), e)) fail(e, "this function has the type ${from.render()}, but ${to.render()} is needed here; write a lambda that calls it")
+    }
+    private fun coerce(v: String, from: IrType, to: IrType, e: IrExpression, out: Out, env: Env): String = sameFunction(from, to, e).let { when {
         from.isNullable() && !to.isNullable() && !from.isNullableNothing() ->
             (e as? IrGetValue)?.let { constant(it) }?.let { env.some[canon(it)] } ?: effect(out, "Kt.nn ${loc(e, "null check")} $v")
         !from.isNullable() && to.isNullable() && !from.isNothing() && !to.isAny() && !to.isNullableAny() -> "(some $v)"
         else -> v
-    }
+    } }
 
     private fun expr(e: IrExpression, out: Out, env: Env, expected: IrType): String {
-        exprDepth++
-        try { return coerce(raw(e, out, env, expected), typeOf(e, expected), expected, e, out, env) } finally { exprDepth-- }
+        return coerce(raw(e, out, env, expected), typeOf(e, expected), expected, e, out, env)
     }
     /** `when`/blocks already coerce their leaves to the expected type. */
     private fun typeOf(e: IrExpression, expected: IrType) = when (e) {
@@ -510,7 +550,7 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
         literal(e)?.let { return "(${it.trim('(', ')')} : ${ty(e.type, e)})" }
         return when (e) {
             is IrConst -> when (e.kind) { IrConstKind.Boolean -> e.value.toString(); IrConstKind.Null -> "none"; IrConstKind.String -> string(e); else -> fail(e, "${e.kind} literals are outside the core subset") }
-            is IrGetValue -> if (core.isMutable(e.type)) read(placeOf(e), e, out, env).let { (v, t) -> fit(v, t, e.type, e, out) } else nameOf(e.symbol, e)
+            is IrGetValue -> if (core.isMutable(e.type)) read(placeOf(e), e, out, env).let { (v, t) -> fit(v, t, e.type, e, out) } else nameOf(e.symbol, e).let { if (immutable(e.symbol)) it else snapshot(it, out) }
             is IrGetObjectValue -> core.root(e.symbol.owner)?.let { "${core.name(it)}.${lid(e.symbol.owner.name.asString())}" } ?: if (e.type.isUnit()) "()" else fail(e, "object ${e.symbol.owner.name} is not a core value")
             is IrGetEnumValue -> { ty(e.type, e); "${core.name(e.symbol.owner.parentAsClass)}.${lid(e.symbol.owner.name.asString())}" }
             is IrConstructorCall -> {
@@ -610,6 +650,8 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
             construct(k, vs, e, out)
             return constructed(k, vs)
         }
+        if (e.isInvoke()) return invoke(e, out, env)
+        core.lambdas[f]?.let { l -> return effect(out, core.callName(f) + (0 until l.captured).joinToString("") { " " + expr(e.arguments[it]!!, out, env, f.parameters[it].type) }) }
         if (f in core.functions) {
             // Borrowed objects are read when the call starts. The flow check makes sure that later arguments leave them alone.
             val early = f.parameters.indices.map { i -> val x = argument(e, i); if (x in flow.place && core.isPlace(x) && core.mode(f, f.parameters[i]) != Mode.TAKE) { refer(x, out, env); null } else expr(x, out, env, f.parameters[i].type) }
@@ -645,13 +687,18 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
 
     // ---------------------------------------------------------------- loops
 
+    /** The loops around the current statement, and what a `for` loop has to do before the next round. */
+    private class Inside(val loop: IrLoop, val counter: String?)
+    private val loops = mutableListOf<Inside>()
+    private fun <T> inside(l: IrLoop, counter: String?, body: () -> T): T { loops += Inside(l, counter); try { return scope(body) } finally { loops.removeAt(loops.lastIndex) } }
+
     private fun loop(l: IrWhileLoop, out: Out, env: Env) = withReturns(l, out) {
         val stmts = (l.body as? IrContainerExpression)?.statements ?: listOfNotNull(l.body)
         val spec = stmts.takeWhile { it.specCall() != null }.map { it.specCall()!! }
         val pre = out.child(); val outer = rootNames.keys.toSet()
-        val c = snapshots(l.condition) { cond(l.condition, pre, env) }
+        val c = inside(l, null) { snapshots(l.condition) { cond(l.condition, pre, env) } }
         val b = out.child(); var en = env
-        scope { for (s in stmts.drop(spec.size)) en = stmt(s, b, en) }
+        inside(l, null) { for (s in stmts.drop(spec.size)) en = stmt(s, b, en) }
         loopHeader(l, if (pre.lines.isEmpty()) "while $c" else "repeat", spec, !breaks(l), out, null, unchangedBy(l, outer, out))
         if (pre.lines.isEmpty()) out.line("do") else { out.add(pre); out.line("  if ¬ ($c) then break") }
         if (b.lines.isEmpty()) b.line("pure ()")
@@ -711,18 +758,20 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
         val body = (l.body as IrContainerExpression).statements
         val v = body[0] as IrVariable
         val inner = (body[1] as? IrContainerExpression)?.takeIf { it.origin != IrStatementOrigin.FOR_LOOP && body.size == 2 }?.statements ?: body.drop(1)
-        if (l.body!!.let { b -> var c = false; b.acceptVoid(object : IrVisitorVoid() { override fun visitElement(element: IrElement) { if (element is IrContinue) c = true; element.acceptChildrenVoid(this) } }); c }) fail(l, "continue inside a for loop is not supported yet")
         val a = expr(range.arguments[0]!!, out, env, range.arguments[0]!!.type)
         val hi = fresh("${v.name}_end"); out.line("let $hi : Int32 := ${expr(range.arguments[1]!!, out, env, range.arguments[1]!!.type)}")
         val lo = fresh("${v.name}_start"); out.line("let $lo : Int32 := $a")
         val n = fresh(v.name.asString()); names[v.symbol] = n
+        val from = literal(range.arguments[0]!!) ?: "$lo.toInt"; val to = literal(range.arguments[1]!!) ?: "$hi.toInt"
+        val end = (from.toIntOrNull()?.let { a -> to.toIntOrNull()?.let { b -> maxOf(a, b).toString() } }) ?: "max $from $to"
         withReturns(l, out) {
         out.line("let mut $n : Int32 := $lo")
         val spec = inner.takeWhile { it.specCall() != null }.map { it.specCall()!! }
         val b = out.child(); var en = env; val outer = rootNames.keys.toSet()
-        scope { for (x in inner.drop(spec.size)) en = stmt(x, b, en) }
-        b.line("$n ← Kt.chk32 ${loc(l, "loop counter")} ($n.toInt + 1)")
-        loopHeader(l, "while $n.toInt < $hi.toInt", spec, !breaks(l), out, "($hi.toInt - $n.toInt).toNat" to "($n.toInt = max $lo.toInt $hi.toInt)", unchangedBy(l, outer, out) + listOf("($lo.toInt ≤ $n.toInt ∧ $n.toInt ≤ max $lo.toInt $hi.toInt)"))
+        val next = "$n ← Kt.chk32 ${loc(l, "loop counter")} ($n.toInt + 1)"
+        inside(l, next) { for (x in inner.drop(spec.size)) en = stmt(x, b, en) }
+        b.line(next)
+        loopHeader(l, "while $n.toInt < $to", spec, !breaks(l), out, "($to - $n.toInt).toNat" to "($n.toInt = $end)", unchangedBy(l, outer, out) + listOf("($from ≤ $n.toInt ∧ $n.toInt ≤ $end)"))
         out.line("do"); out.add(b)
         }
     }
@@ -894,6 +943,11 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
                         if (r == null) go(x.s, 0, emptyList()) else bind("${core.name(r)}.as${lid(c.name.asString())} \"\" ${x.s}", e.type) { go(it.s, 0, emptyList()) }
                     }
                 }
+                if (e.isInvoke()) {
+                    val ts = core.functionParts(e.arguments[0]!!.type, e)
+                    return term(e.arguments[0]!!) { g -> present(g) { h -> terms(e.arguments.drop(1).map { it!! }, ts.dropLast(1)) { vs -> bind(apply(listOf(h.s) + vs), ts.last(), k) } } }
+                }
+                core.lambdas[f]?.let { l -> return terms((0 until l.captured).map { e.arguments[it]!! }, f.parameters.take(l.captured).map { it.type }) { vs -> bind(core.callName(f) + vs.joinToString("") { " $it" }, e.type, k) } }
                 if (f in core.functions) return terms(f.parameters.indices.map { argument(e, it) }, f.parameters.map { it.type }) { vs -> bind(core.name(f) + vs.joinToString("") { " $it" }, f.returnType, k) }
             }
             else -> {}
@@ -933,20 +987,20 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
         return listOfNotNull(ofResult) + lent + clauses.filter { it.fq() == DSL + "ensures" }.flatMap { c ->
             val l = c.lambda()
             l.parameters.singleOrNull()?.let { p ->
-                if (p.type != fn.returnType) fail(c, "ensures talks about ${p.type.render()}, but ${fn.name} returns ${fn.returnType.render()}")
+                if (p.type != fn.returnType) fail(c, "ensures talks about ${p.type.render()}, but $label returns ${fn.returnType.render()}")
                 if (core.isMutable(p.type)) bound[p.symbol] = Raw(resultName, p.type) else names[p.symbol] = if (unit) "()" else resultName
             }
-            conjuncts(l.single()).map { "Kt.At ${loc(it, "ensures of ${fn.name}")} (${with(atEnd) { prop(it, true) }})" }
+            conjuncts(l.single()).map { "Kt.At ${loc(it, "ensures of $label")} (${with(atEnd) { prop(it, true) }})" }
         }
     }
 
     fun contract(known: Known): Contract {
         if (fn is IrConstructor) return finish(givenByTypes(), listOf("Kt.At ${loc(core.requirements(fn.parentAsClass).first(), "init check of ${fn.parentAsClass.name}")} (result = true ↔ ${core.conName(fn.parentAsClass)}.Own'$args)"), null, known)
-        val req = givenByTypes() + clauses.filter { it.fq() == DSL + "requires" }.flatMap { conjuncts(it.lambda().single()) }.map { "Kt.At ${loc(it, "requires of ${fn.name}")} (${prop(it, true)})" }
+        val req = clauses.filter { it.fq() == DSL + "requires" }.flatMap { conjuncts(it.lambda().single()) }.map { "Kt.At ${loc(it, "requires of $label")} (${prop(it, true)})" }
         val ens = ensures("result") + transparent()
         val m = clauses.singleOrNull { it.fq() == DSL + "decreases" }?.let { measure(it.lambda().single()) }
         if (recursive && m == null) fail(fn, "recursive core function ${fn.name} needs a 'decreases { }' measure")
-        return finish(req, ens, m, known)
+        return finish(givenByTypes() + req, ens, m, known, req.size)
     }
 
     /** A function that is one expression and has no `ensures` tells its callers what it computes. This is proved like any other contract. */
@@ -962,13 +1016,14 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
                 else -> term(body) { v -> machine(v, t) { "result = $it" } }
             }
         } catch (_: Unsupported) { return emptyList() }
-        return listOf("Kt.At ${loc(body, "value of ${fn.name}")} ($claim)").takeIf { claim.length < 4000 } ?: emptyList()
+        return listOf("Kt.At ${loc(body, "value of $label")} ($claim)").takeIf { claim.length < 4000 } ?: emptyList()
     }
 
-    private fun finish(req: List<String>, ens: List<String>, m: String?, known: Known): Contract {
+    private fun finish(req: List<String>, ens: List<String>, m: String?, known: Known, requires: Int = 0): Contract {
         val vs = params.map { it.lean }
-        val callees = known.all.map { core.name(it) }
-        val facts = known.mentioned.map { g -> known.all.indexOf(g).let { i -> "  have k$i := ${if (g.parameters.isEmpty()) "" else "fun ${g.parameters.indices.joinToString(" ") { "a$it" }} => "}(Kt.triple_iff _ _ _).mp (c$i${g.parameters.indices.joinToString("") { " a$it" }})\n" } }
+        val callees = known.all.map { core.callName(it) }
+        val facts = known.mentioned.map { g -> known.all.indexOf(g).let { i -> val ps = (0 until (core.lambdas[g]?.captured ?: g.parameters.size)).map { "a$it" }
+            "  have k$i := ${if (ps.isEmpty()) "" else "fun ${ps.joinToString(" ")} => "}(Kt.triple_iff _ _ _).mp (c$i${ps.joinToString("") { " $it" }})\n" } }
         val all = if (params.isEmpty()) "" else "∀$binders, "
         val primed = vs.map { it.trim('«', '»') + "'" }
         fun prime(s: String) = vs.zip(primed).fold(s) { acc, (v, p) -> acc.replace(Regex("(?<![A-Za-z0-9_.«])${Regex.escape(v)}(?![A-Za-z0-9_'»])")) { p } }
@@ -981,6 +1036,7 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
             appendLine("/-- What has to be proved: callees by contract, recursive calls by the induction hypothesis. -/")
             appendLine("abbrev $fname.Obligation : Prop := ${callees.joinToString("") { "$it.Contract → " }}$all$ih")
             appendLine("  ⦃ $fname.Req$args ⦄ $fname$args ⦃ $fname.Ens$args ⦄")
+            if (lifted != null) append(creation(req.takeLast(requires)))
         }
         val cs = callees.indices.joinToString("") { " c$it" }
         val proofArgs = callees.joinToString("") { " $it.verified" }
@@ -993,7 +1049,7 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
             "theorem $fname.verified : $fname.Contract := fun$args =>\n  (measure (fun p : $tuple => $mOf)).wf.induction\n    (C := fun p => ⦃ $fname.Req$ps ⦄ $fname$ps ⦃ fun r => $fname.Ens$ps r ∧ $fname$ps = pure r ⦄)\n    (${vs.joinToString(", ")}) fun p ih => Kt.strengthen ($fname.proof$proofArgs$ps fun ${primed.joinToString(" ")} h => ih (${primed.joinToString(", ")}) h)"
         }
         // `grind` unfolds recursive functions without end. What `kt_compute` cannot prove about them is mostly wrong, so there is only a short second attempt.
-        val endless = known.computed.any { g -> g.calls().any { it.symbol == g.symbol } }
+        val endless = known.computed.any { g -> core.callsIn(g).any { it.symbol == g.symbol } }
         fun short(budget: Int) = if (endless) "$budget " else ""
         val auto = "theorem $fname.proof : $fname.Obligation := by\n" + (cs + args).let { if (it.isEmpty()) "  unfold $fname.Obligation\n" else "  intro$it${if (recursive) " ih" else ""}\n" } +
             callees.indices.joinToString("") { "  unfold ${callees[it]}.Contract at c$it\n" } +
@@ -1004,8 +1060,9 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
             } +
             (if (facts.isEmpty()) "" else "  kt_goals ${short(20)}(\n${facts.joinToString("") { "  $it" }}    kt_try grind\n    kt_nonlinear)\n") +
             "  kt_report\n"
-        val cex = if (vs.isEmpty()) "" else {
-            val tuple = params.joinToString(" × ") { ty(it.type, it.at) }; val pat = vs.joinToString(", ")
+        // Nothing can invent a function, so there is no search for a counterexample.
+        val cex = if (params.any { core.hasFunctions(it.type) } || fn !is IrConstructor && core.hasFunctions(fn.returnType)) "" else {
+            val tuple = params.joinToString(" × ") { ty(it.type, it.at) }.ifEmpty { "Unit" }; val pat = vs.joinToString(", ").ifEmpty { "_" }
             val after = if (changed.isEmpty()) "" else " fun r => s!\"${listOfNotNull("returns {repr r.result}".takeIf { !unit }, "afterwards " + changed.joinToString(", ") { "${it.name} = {repr r.${outName(it)}}" }).joinToString(", ")}\""
             val claim = if (structural.isEmpty()) "$fname.Ens$args r" else ens.filter { it !in structural }.ifEmpty { listOf("True") }.joinToString(" ∧ ")
             """
@@ -1016,18 +1073,6 @@ class FunctionTranslator(val core: Core, val file: IrFile, val fn: IrFunction, p
             """.trimMargin()
         }
         val renamed = names.entries.filter { (s, n) -> n != s.owner.name.asString() && ((s.owner as? IrValueParameter)?.parent as? IrConstructor).let { it == null || it == fn } && !s.owner.name.isSpecial && "tmp" !in s.owner.name.asString() }.associate { (s, n) -> n to s.owner.name.asString() }
-        return Contract(fname, text, recursive, callees, check, auto, args, fn, file, cex, renamed)
+        return Contract(fname, text, recursive, callees, if (lifted == null) check else check + created(requires), auto, args, fn, file, cex, renamed)
     }
-}
-
-/** Calls in executable code only: contract clauses and loop annotations are skipped. */
-fun codeCalls(s: IrElement): List<IrCall> {
-    val out = mutableListOf<IrCall>()
-    s.acceptVoid(object : IrVisitorVoid() {
-        override fun visitElement(element: IrElement) {
-            if (element is IrCall) { if (element.specCall() != null) return; out += element }
-            element.acceptChildrenVoid(this)
-        }
-    })
-    return out
 }

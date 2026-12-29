@@ -10,7 +10,7 @@ mise run run:jobs
 | Module | Content |
 |---|---|
 | `core` | [`JobQueue`](core/src/main/kotlin/jobs/core/JobQueue.kt) and its [lists](core/src/main/kotlin/jobs/core/Jobs.kt), verified |
-| `app` | Threads, a [lock](app/src/main/kotlin/jobs/SharedQueue.kt), and what a job actually does. Ordinary Kotlin |
+| `app` | Threads, a [`Guarded`](app/src/main/kotlin/jobs/SharedQueue.kt) that holds the queue, and what a job actually does. Ordinary Kotlin, but the build checks that only one thread at a time uses the queue |
 
 ## What is proved
 
@@ -23,7 +23,7 @@ For every queue and every sequence of calls:
 - A job that `finish` puts back has one failed attempt more than before. It gives up exactly those jobs that had failed twice already.
 - No overflow, no `!!` that fails, and every loop ends.
 
-**Not proved:** the order of the jobs, that `start` leaves the number of failed attempts alone, that the app holds the lock, and what a job does. Ordinary tests check the first three.
+**Not proved:** the order of the jobs, that `start` leaves the number of failed attempts alone, and what a job does. Ordinary tests check the first two.
 
 ## How ownership helps
 
@@ -39,6 +39,24 @@ return id
 ```
 
 Leaving out `front = job.next` or `job.next = running` is a compile error, not a wrong proof: the job would have been in two lists. Classic mistakes with linked lists never get as far as the prover.
+
+## Several threads
+
+The proofs assume that nobody else changes the queue during a call. In the first version, a `synchronized` in the app made sure of that, and only a test checked it. Now the queue is in a `Guarded`:
+
+```kotlin
+class SharedQueue<T : Any> {
+    private val queue = Guarded(JobQueue())
+    private val work = ConcurrentHashMap<Int, T>()
+
+    fun submit(item: T): Int? = queue.change { q -> q.submit()?.also { work[it] = item } }
+    fun state(): State = queue.look { State(it.submitted, it.waitingCount, …) }     // several threads at once
+}
+```
+
+The app has the plugin as well, with `korrekt { core = false }`: it proves nothing, but it rejects a `JobQueue` in a property, in a lambda that may run later, or outside of the lock. [These are the rules](../../tooling/README.md#several-threads).
+
+They do not say that `work` belongs to the queue. If `submit` stored the work after `change` instead of inside, another thread could start the job without finding it. Nobody would complain, except for the test with eight threads.
 
 ## What happened while writing it
 
@@ -66,7 +84,7 @@ To measure the contracts, the core was changed in 40 places, one at a time:
 - A loop cannot change something in the middle of a list. `take` therefore moves the jobs in front to a second list, which turns their order around.
 - **The order is hard to express.** "For all jobs" does not exist in contracts, so it takes helper functions and more work.
 - Outside of the core there are only ids. Code there cannot hand over a `Job`, because nobody checks what else it does with it.
-- The proofs assume **one thread at a time**. The lock is in the app, and only a test checks it.
+- **What belongs into one lock** is still up to you. The build only checks that the queue is never used without it.
 - Wrong changes to `JobQueue` are rejected without a counterexample: random queues almost never satisfy the invariant. For the list functions there is one.
 - Stack and memory are not part of the proof. `length` is recursive and would fail with a `StackOverflowError` for a long list. It is only used in contracts, and once for an empty list in `init`.
 - Compiling takes 13 seconds with proofs, 1 second without.

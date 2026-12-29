@@ -142,7 +142,7 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
     private class Dead(val why: String) : Ref { override fun equals(other: Any?) = other is Dead; override fun hashCode() = 0 }
 
     /** Who took an object over, and where. */
-    private class Gone(val line: Int, val to: To)
+    private class Gone(val line: String, val to: To)
     /** Where an object goes. [variable]: into a local variable. [only]: this has to be a new object, because of this. */
     private class To(val variable: String? = null, val only: String? = null)
     private data class State(val refs: Map<Any, Ref>, val empty: Map<Place, Gone>) {
@@ -157,7 +157,8 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
     fun run(): Flow { if (fn is IrConstructor) constructor() else function(); return flow }
 
     private fun mode(p: IrValueParameter) = core.mode(fn, p)
-    private fun line(e: IrElement) = file.fileEntry.getLineNumber(e.startOffset) + 1
+    private fun fileOf(e: IrElement) = core.origin[e] ?: file
+    private fun line(e: IrElement) = fileOf(e).let { f -> "${f.fileEntry.getLineNumber(e.startOffset) + 1}" + if (f == file) "" else " of ${f.name}" }
     private fun mutable(t: IrType) = core.isMutable(t)
     private fun owner(key: Any) = Live(Place(Root(key)), Access(key, Right.OWN, null))
 
@@ -249,8 +250,9 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
     }
 
     /** [by] uses or changes what is in [places]. This ends all borrows that do not go together with it, except for those that [by] itself was borrowed from. */
-    private fun touch(by: Access, places: Set<Place>, write: Boolean, at: IrElement, what: String) {
+    private fun touch(by: Access, places: Set<Place>, write: Boolean, at: IrElement, what: String, logged: Boolean = true) {
         if (inClause) return
+        if (logged) logs.forEach { l -> places.forEach { l += Use(it, write, at) } }
         fun ends(b: Borrowed) = (write || b.exclusive) && b.name !in by.leadsTo && places.any { it.overlaps(b.place) }
         state = state!!.let { s -> s.copy(refs = s.refs.mapValues { (k, r) ->
             val b = (r as? Live)?.access?.chain?.firstOrNull { ends(it) }
@@ -357,10 +359,45 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
     }
     private var oldAllowed = false
 
+    // ---------------------------------------------------------------- two threads
+
+    private class Use(val place: Place, val write: Boolean, val at: IrElement)
+    /** What the halves of `parallel` around this point have used so far. */
+    private val logs = ArrayList<MutableList<Use>>()
+    private val firstHalves = HashMap<Halves, List<Use>>()
+    private val inHalf = HashSet<IrElement>()
+
+    /** Runs [body], the check of [e]. If this is the second half of a `parallel`, it must not touch what the first one changes, and the other way round. */
+    private fun half(e: IrElement, body: () -> Unit) {
+        val (both, i) = core.halves[e]?.takeIf { e !in inHalf } ?: return body()
+        val log = ArrayList<Use>(); logs += log; inHalf += e
+        try { body() } finally { logs.removeLast(); inHalf -= e }
+        if (i == 0) { firstHalves[both] = log; return }
+        val first = firstHalves.getValue(both)
+        for (b in log) first.firstOrNull { a -> (a.write || b.write) && a.place.overlaps(b.place) }?.let { a ->
+            val (w, o) = if (b.write) b to a else a to b
+            fail(b.at, "both halves of 'parallel' use ${name(if (w.place.covers(o.place)) o.place else w.place)}: ${if (a.write) "the first one changes it" else "the first one reads it"} in line ${line(a.at)}, and ${if (b.write) "the second one changes it" else "the second one reads it"} here. They may run at the same time")
+        }
+        // Variables with immutable values are no places, and neither is what a borrowing variable looks at, but both can change as well.
+        val parts = core.halves.entries.filter { it.value.first === both }.sortedBy { it.value.second }.map { elements(it.key) }
+        val (reads, writes) = parts.map { p -> val own = p.filterIsInstance<IrVariable>().map { it.symbol }.toSet<Any>()
+            fun used(s: IrValueSymbol) = s !in own && (s.owner as? IrVariable)?.isVar == true && (!mutable(s.owner.type) || (s.owner as IrVariable).hasAnnotation(BORROW))
+            p.filterIsInstance<IrGetValue>().filter { used(it.symbol) }.associateBy { it.symbol } to p.filterIsInstance<IrSetValue>().filter { used(it.symbol) }.associateBy { it.symbol } }.unzip()
+        for (k in 0..1) for ((v, w) in writes[k]) (writes[1 - k][v] ?: reads[1 - k][v])?.let { o -> fail(w, "both halves of 'parallel' use '${name(v)}', which changes here, and the other one uses it in line ${line(o)}. They may run at the same time") }
+    }
+    /** What is behind a chain of `val`s, starting with a variable that never changes. Any thread can read it at any time. */
+    private fun isFixed(e: IrExpression): Boolean = when (e) {
+        is IrGetValue -> (e.symbol.owner as? IrVariable)?.isVar != true
+        is IrTypeOperatorCall -> isFixed(e.argument)
+        is IrCall -> e.fq() == NOT_NULL && isFixed(e.arguments[0]!!) || core.property(e)?.isVar == false && isFixed(e.arguments[0]!!)
+        else -> false
+    }
+
     // ---------------------------------------------------------------- code
 
     /** Evaluates something whose value is not a mutable object, or is not needed. */
-    private fun visit(e: IrElement) {
+    private fun visit(e: IrElement) = half(e) { visitCode(e) }
+    private fun visitCode(e: IrElement) {
         if (state == null) return
         when {
             e is IrVariable -> declare(e, null)
@@ -375,7 +412,7 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
             e is IrLoop -> loop(e)
             e is IrWhen -> branches(e.branches) { b -> block(b) { visit(b) } }
             e is IrFunctionExpression -> {}
-            e is IrExpression && mutable(e.type) -> if (core.isPlace(e)) refer(e, null)?.let { touch(it.access, it.origins, false, e, "${name(it.place)} was used") } else eval(e, null)
+            e is IrExpression && mutable(e.type) -> if (core.isPlace(e)) refer(e, null)?.let { touch(it.access, it.origins, false, e, "${name(it.place)} was used", logged = !isFixed(e)) } else eval(e, null)
             e is IrConstructorCall -> arguments(e, e.symbol.owner)
             e is IrCall -> call(e)
             else -> e.acceptChildrenVoid(object : IrVisitorVoid() { override fun visitElement(element: IrElement) = visit(element) })
@@ -392,9 +429,12 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
     private fun named(v: IrValueSymbol, r: Live, right: Right) = Live(r.place, Access(v, right, r.place, r.access.chain + Borrowed(v, r.place, right == Right.CHANGE)))
 
     /** [to]: for variables that are not in the source, where the value of the whole expression goes. */
-    private fun declare(v: IrVariable, to: To?) {
-        val borrow = v.hasAnnotation(BORROW); val exclusive = v.hasAnnotation(EXCLUSIVE); val x = v.name
+    private fun declare(v: IrVariable, to: To?) = half(v) { declaration(v, to) }
+    private fun declaration(v: IrVariable, to: To?) {
+        val passed = core.passed[v] // to an inline function
+        val borrow = v.hasAnnotation(BORROW) || passed?.mode == Mode.READ; val exclusive = v.hasAnnotation(EXCLUSIVE) || passed?.mode == Mode.CHANGE; val x = v.name
         val init = v.initializer ?: return
+        passed?.let { marked(it.function, it.parameter, it.argument, it.mode) }
         if (!mutable(v.type)) { if (borrow || exclusive) fail(v, "only mutable objects are borrowed, and ${v.type.render()} is immutable; leave out the marker"); return visit(init) }
         if (borrow && exclusive) fail(v, "@Borrow and @Exclusive exclude each other")
         val place = core.isPlace(init) && !v.isVar
@@ -424,7 +464,7 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
                 val s = eval(init, null); if (state == null) return
                 put(v.symbol, copied(v.symbol, s))
             }
-            else -> { eval(init, To(variable = x.asString())); if (state == null) return; put(v.symbol, owner(v.symbol)) }
+            else -> { eval(init, To(variable = x.asString().takeIf { passed == null })); if (state == null) return; put(v.symbol, owner(v.symbol)) }
         }
     }
 
@@ -464,7 +504,7 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
         if (core.isPlace(e)) {
             val r = refer(e, to) ?: return nothing
             if (to != null) {
-                markers.of(file, e)?.let { m -> fail(e, "this object is handed over here, not borrowed; " + if (to.variable != null) "write '@${m.name.shortName()}' in front of '${to.variable}' instead" else "leave out '@${m.name.shortName()}'") }
+                markers.of(fileOf(e), e)?.let { m -> fail(e, "this object is handed over here, not borrowed; " + if (to.variable != null) "write '@${m.name.shortName()}' in front of '${to.variable}' instead" else "leave out '@${m.name.shortName()}'") }
                 take(r, e, to); return nothing
             }
             complete(r.place, e); touch(r.access, r.origins, false, e, "${name(r.place)} was used")
@@ -500,10 +540,11 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
             property != null && core.isSetter(e) -> set(e, property)
             property != null && mutable(e.arguments[0]!!.type) -> {
                 val object_ = e.arguments[0]!!
-                if (core.isPlace(object_)) refer(object_, null)?.let { it + property.name.asString() }?.let { touch(it.access, it.origins, false, e, "${name(it.place)} was used") } else eval(object_, null)
+                if (core.isPlace(object_)) refer(object_, null)?.let { it + property.name.asString() }?.let { touch(it.access, it.origins, false, e, "${name(it.place)} was used", logged = !isFixed(e)) } else eval(object_, null)
             }
             e.fq() == EQUALS -> {
                 val (a, b) = e.arguments.map { it!! }
+                if (!a.isNull() && !b.isNull()) listOf(a, b).firstOrNull { core.hasFunctions(it.type) }?.let { fail(it, "functions cannot be compared, and there is one in ${it.type.render()}") }
                 if (!a.isNull() && !b.isNull()) listOf(a, b).firstOrNull { mutable(it.type) }?.let { x ->
                     if (!core.isComparable(x.type)) fail(e, "'==' asks whether this is the same object of ${x.type.render()}, which the core cannot know; compare properties instead")
                     if (a.type.nonNull() != b.type.nonNull()) fail(e, "comparison of different types")
@@ -583,7 +624,7 @@ class FlowChecker(private val core: Core, private val file: IrFile, private val 
     /** The marker in front of an argument has to say what the function does with it. `this` needs none: the dot only allows one object. */
     private fun marked(f: IrFunction, p: IrValueParameter, a: IrExpression, m: Mode) {
         if (p.isReceiver()) return
-        val marker = markers.of(file, a); val written = marker?.let { "@${it.name.shortName()}" }
+        val marker = markers.of(fileOf(a), a); val written = marker?.let { "@${it.name.shortName()}" }
         val wanted = when (m) { Mode.READ -> BORROW; Mode.CHANGE -> EXCLUSIVE; else -> null }
         when {
             inClause -> if (marker != null) fail(a, "a contract only looks at objects, so nothing is marked in it; leave out '$written'")

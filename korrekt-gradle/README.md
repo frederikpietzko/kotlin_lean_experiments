@@ -31,7 +31,7 @@ Without mise: install Java 21 or newer and Lean 4.37.1 (for example with elan), 
 | [`samples/spring-boot`](samples/spring-boot/README.md) | Bank transfers over REST, with a database and transactions |
 | [`samples/ktor`](samples/ktor/README.md) | Rate limiter as a Ktor plugin. Contains the only hand-written proof |
 | [`samples/java-interop`](samples/java-interop/README.md) | VAT and payment plans, used from plain Java |
-| [`samples/job-queue`](samples/job-queue/README.md) | Job queue with retries that changes in place: mutable objects with `@Borrow`, `@Exclusive` and `@Unique` |
+| [`samples/job-queue`](samples/job-queue/README.md) | Job queue with retries that changes in place: mutable objects with `@Borrow`, `@Exclusive` and `@Unique`, used by several threads through a `Guarded` |
 | [`samples/compose-multiplatform`](samples/compose-multiplatform/README.md) | Bill splitter for desktop and iOS with a shared, verified state |
 
 `tooling` is an included build, so the samples always use the current plugin source.
@@ -91,17 +91,18 @@ A proof is only as good as its statement. To measure that, a script changed the 
 - Errors appear at the Kotlin line, in the terminal, in Gradle and in Xcode, usually with an input that shows the problem.
 - Most proofs need no Lean: 39 of 40.
 - With mutable objects, the ownership check rules out a whole class of mistakes (two owners, use after handing over) within about two seconds and without any contract.
+- [Data races](tooling/README.md#several-threads) on objects of the core are compile errors, also in the unverified code around it.
 - It fits into normal builds. Frameworks, Java and iOS do not notice that the core is verified, and contracts are removed from the compiled code.
 - A proof cannot be faked by accident or by an AI assistant that takes a shortcut: an independent kernel checks every one of them. That makes it interesting for generated code, where the person reads the contract instead of the code.
 
 ### Cons
 
-- **The subset is strict.** No lists, generics, strings beyond equality, `Double`, `BigDecimal`, lambdas or `suspend`. A shopping cart with a list of items is already out of reach.
+- **The subset is strict.** No lists, strings beyond equality, `Double`, `BigDecimal` or `suspend`. A shopping cart with a list of items is already out of reach. [Lambdas](tooling/README.md#lambdas) work, but without lists there is no `map` or `filter`.
 - **Automation ends suddenly.** Two simple, true laws about the bill splitter were not proved. Stating one fact of the rate limiter with `if` instead of inequalities made two other proofs fail. Then you need Lean knowledge: the one manual proof has 17 lines and took about five attempts.
-- **The proof stops at the edge of the core.** With the row lock removed, the verified bank still creates money under parallel transfers. SQL, JSON, clocks, threads and wiring need tests as before.
+- **The proof stops at the edge of the core.** With the row lock removed, the verified bank still creates money under parallel transfers. SQL, JSON, clocks and wiring need tests as before.
 - You learn a new skill: writing contracts that say enough. The compiler cannot tell you that one is missing.
 - It is tied to exactly Kotlin 2.5.0, because compiler plugins use unstable compiler interfaces. Each Kotlin release needs work.
-- It is a prototype with one author. The tests here found several bugs in the tool itself.
+- It is a prototype with one author. The tests here found several bugs in the tool itself, and with some of them [false statements were proved](tooling/README.md#what-you-have-to-trust). They are fixed, but there may be more.
 
 ### How far to trust this assessment
 

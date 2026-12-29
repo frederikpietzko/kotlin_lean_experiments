@@ -67,9 +67,9 @@ class PluginTest {
     }
 
     /** Every line with a comment `// ! text` is rejected with this text, and no other line is. */
-    private fun rejectedLines(name: String, vararg options: String) = dynamicTest(name) {
-        val c = compile(name, *options)
-        val expected = File(data, name).listFiles()!!.flatMap { f -> f.readLines().mapIndexedNotNull { i, l -> if ("// ! " in l) "${f.name}:${i + 1}" to l.substringAfter("// ! ") else null } }
+    private fun rejectedLines(name: String, vararg options: String) = dynamicTest(name) { onlyMarkedLines(compile(name, *options), name, File(data, name).listFiles()!!.toList()) }
+    private fun onlyMarkedLines(c: Compilation, name: String, files: List<File>) {
+        val expected = files.flatMap { f -> f.readLines().mapIndexedNotNull { i, l -> if ("// ! " in l) "${f.name}:${i + 1}" to l.substringAfter("// ! ") else null } }
         assertTrue(expected.isNotEmpty())
         val wrong = expected.filter { (at, text) -> c.places.none { it.first == at && text in it.second } }.map { (at, text) -> "$at should be rejected with: $text\n     but got: ${c.places.filter { it.first == at }.map { it.second }}" } +
             c.places.filter { p -> expected.none { it.first == p.first } }.map { (at, text) -> "$at should be accepted, but got: $text" }
@@ -79,12 +79,31 @@ class PluginTest {
 
     @TestFactory fun `proves correct code`(): List<DynamicTest> = listOf(accepted("core"), accepted("honest"), accepted("nulls"), accepted("noparams"), accepted("invariants"), accepted("members"), accepted("products"), accepted("ownership"), accepted("initcalls", "boundary=total"), accepted("boundary", "boundary=total"))
 
+    @TestFactory fun `proves code with lambdas`(): List<DynamicTest> = listOf(accepted("lambdas"), accepted("functions"), accepted("trusted", "boundary=total"), accepted("parallel"), accepted("readme", "boundary=total"))
+
+    /** What a lambda captures counts as used where the lambda is, and a function value cannot change anything. */
+    @TestFactory fun `rejects lambdas that would hide something`(): List<DynamicTest> =
+        listOf(rejectedLines("lambdas2"), rejectedLines("lambdas3"), rejectedLines("lambdas4"), rejectedLines("lambdas5"), rejectedLines("lambdas6"), rejectedLines("functions2"), rejectedLines("functions3"), rejectedLines("functions4"), rejectedLines("functions5"), rejectedLines("functions6"), rejectedLines("functions7"), rejectedLines("trusted2", "boundary=total"))
+
+    /** Everything that two threads could use at the same time, in the core and in the code around it. */
+    @TestFactory fun `rejects data races`(): List<DynamicTest> = listOf(accepted("threads", "boundary=total"), accepted("portable", "boundary=total"),
+        rejectedLines("threads2", "boundary=total"), rejectedLines("portable2", "boundary=total"), rejectedLines("portable3", "boundary=total"), rejectedLines("parallel2"), rejectedLines("parallel3"), rejectedLines("parallel4"))
+
+    /** The same with the core in one module and the code that uses it in another one, which only sees the class files of the core. */
+    @TestFactory fun `rejects data races in other modules`(): List<DynamicTest> = listOf("threads" to "threads", "portable" to "portable", "threads2" to "threads2", "threads3" to "threads3", "portable2" to "portable").map { (app, core) -> dynamicTest(app) {
+        val c = compile(core, if (core == "threads3") "boundary=open" else "boundary=total", into = "$app-core", source = File(data, "$core/Core.kt")); assertEquals(emptyList<String>(), c.errors)
+        val file = File(data, "$app/App.kt"); val users = compile(app, "check=users", into = "$app-users", classpath = listOf(File(out, "$app-core/classes")), source = file)
+        if (app == "threads" || app == "portable") { assertEquals(emptyList<String>(), users.errors); assertEquals(ExitCode.OK, users.exit) } else onlyMarkedLines(users, "$app-users", listOf(file))
+    } }
+
     @TestFactory fun `rejects wrong code at the right place`(): List<DynamicTest> = listOf(
         rejected("bugs", "midpointNaive: overflow", "transferDouble: ensures", "mayLogIn: ensures", "divide: division", "counterexample (executed)",
             unproved = setOf("midpointNaive", "transferDouble", "mayLogIn", "divide")),
         rejected("loops", "wrongInvariant: invariant", unproved = setOf("wrongInvariant", "spin")),
         rejected("invariants2", "flipped: init check of Range", "copied: init check of Range", "Sum (init): overflow", unproved = setOf("flipped", "copied", "Sum")),
-        rejected("noparams2", "wrong: ensures", unproved = setOf("wrong")),
+        rejected("noparams2", "wrong: ensures", "counterexample (executed): no arguments -> returns 50", unproved = setOf("wrong")),
+        rejected("lambdas7", "branchEffect: ensures", "c = true -> returns 5", unproved = setOf("branchEffect", "whenEffect", "afterReturn", "outer", "changesObject", "repeated", "safeCall", "once", "named", "halves", "combined")),
+        rejected("shortcircuit", "counterexample (executed): no arguments -> returns 2", unproved = setOf("wrong")),
         rejected("longcontract", "decide: ensures", "counterexample (executed): order = ", unproved = setOf("decide")),
         rejected("budget", "request: ensures", "returns", unproved = setOf("request")),
         rejected("ownership10", "ensures of tooMuch", unproved = setOf("loopSets", "loopCalls", "callBorrows", "methodBorrows", "methodSwaps", "cursorMoves", "loopBorrows", "nullablePart", "lookedBefore", "borrowedThis", "loopSwaps", "tooMuch")),
@@ -109,7 +128,7 @@ class PluginTest {
 
     /** Objects have an identity in Kotlin, but not in Lean: a second reference to something that changes would make proofs worthless. */
     @TestFactory fun `rejects a second reference to a mutable object`(): List<DynamicTest> =
-        listOf(rejectedLines("ownership2"), rejectedLines("ownership3"), rejectedLines("ownership4"), rejectedLines("ownership5", "boundary=total"), rejectedLines("ownership6", "boundary=total"), rejectedLines("ownership7"), rejectedLines("initcalls3"), rejectedLines("ownership9"), rejectedLines("classes"))
+        listOf(rejectedLines("ownership2"), rejectedLines("ownership3"), rejectedLines("ownership4"), rejectedLines("ownership5", "boundary=total"), rejectedLines("ownership6", "boundary=total"), rejectedLines("ownership7"), rejectedLines("initcalls3"), rejectedLines("ownership9"), rejectedLines("classes"), rejectedLines("breaks"))
 
     @Test fun `removes contracts from the bytecode`() {
         assertEquals(ExitCode.OK, compile("core", "verify=false", into = "erased").exit)
@@ -134,7 +153,37 @@ class PluginTest {
     @Test fun `mutable objects behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffobjects")
     @Test fun `borrowed objects behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffborrows")
 
-    private fun objectsAsOnTheJvm(name: String) {
+    @Test fun `lambdas behave in Lean as on the JVM`() = objectsAsOnTheJvm("difflambdas")
+    @Test fun `returns out of lambdas behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffreturns")
+    @Test fun `function values behave in Lean as on the JVM`() = objectsAsOnTheJvm("difffunctions")
+    @Test fun `parallel halves behave in Lean as on the JVM`() = objectsAsOnTheJvm("diffparallel")
+    /** Lean calculates the first half before the second one. If the other order gives the same results, none of the halves influences the other one. */
+    @Test fun `the order of parallel halves makes no difference`() {
+        assertEquals(emptyList<String>(), compile("swapped", plugin = false).errors)
+        objectsAsOnTheJvm("diffparallel", first = listOf(File(out, "swapped/classes")))
+    }
+
+    /** What a function from the outside throws may leave a half changed object behind. Nobody gets that. */
+    @Test fun `closes an object after a broken promise`() {
+        compile("promises", "boundary=total").let { assertEquals(emptyList<String>(), it.errors) }
+        val classes = File(out, "promises/classes"); assertEquals(emptyList<String>(), compile("promisesmain", plugin = false, classpath = listOf(classes)).errors)
+        assertEquals("""
+            |works: 4
+            |own exception: Mine
+            |still usable: 6
+            |broken promise: BrokenPromise <- Mine
+            |not usable: IllegalStateException <- BrokenPromise <- Mine
+            |not even for looking: IllegalStateException <- BrokenPromise <- Mine
+            |function: BrokenPromise <- Mine
+            |through another function: BrokenPromise <- Mine
+            |in a contract: 1
+            |inline: 4
+            |halves: BrokenPromise <- Mine
+            |endless: BrokenPromise <- StackOverflowError""".trimMargin(), java(listOf(classes, File(out, "promisesmain/classes"))).joinToString("\n"))
+    }
+
+    /** [first]: classes that replace those with the same name. */
+    private fun objectsAsOnTheJvm(name: String, first: List<File> = emptyList()) {
         val names = Regex("fun (w\\d+)\\(").findAll(File(data, "$name/Objects.kt").readText()).map { it.groupValues[1] }.toList()
         val numbers = listOf(-7, -2, 0, 1, 2, 3, 4, 5, 6, 9, 12, 18)
         val main = File(out, "generated/$name").apply { mkdirs() }
@@ -154,24 +203,25 @@ class PluginTest {
             |def main : IO Unit := do
             |${names.joinToString("\n") { "  run \"$it\" bank.core.$it" }}
             |""".trimMargin()) }
-        val (j, l) = both(name, main, lean)
-        assertEquals(names.size * numbers.size * numbers.size, j.size)
+        val (j, l) = both(name, main, lean, first)
+        assertTrue(names.size > 50); assertEquals(names.size * numbers.size * numbers.size, j.size)
         assertEquals(j, l)
     }
 
     /** What the program [main] prints with the compiled functions, and [lean] with the generated ones. */
-    private fun both(name: String, main: File, lean: File): Pair<List<String>, List<String>> {
+    private fun both(name: String, main: File, lean: File, first: List<File> = emptyList()): Pair<List<String>, List<String>> {
         compile("noparams", into = "runtime") // makes sure that the Lean runtime is compiled
         compile(name, "verify=false").let { assertEquals(ExitCode.OK, it.exit, it.errors.joinToString("\n")) }
         val classes = File(out, "$name/classes"); val caller = "$name-main"
         assertEquals(emptyList<String>(), compile(caller, plugin = false, classpath = listOf(classes), source = main).errors)
-        val libraries = System.getProperty("korrekt.api").split(File.pathSeparator)
-        val jvm = run(listOf("${System.getProperty("java.home")}/bin/java", "-cp", (listOf("$classes", "$out/$caller/classes") + libraries).joinToString(File.pathSeparator), "difftest.MainKt"))
+        val jvm = java(first + listOf(classes, File(out, "$caller/classes")))
         val work = File(out, "$name/lean"); val runtime = File(out, "cache").listFiles { f -> f.isDirectory && f.name.startsWith("runtime-") }!!.maxBy { it.lastModified() }
         val path = mapOf("LEAN_PATH" to "$work${File.pathSeparator}$runtime")
         run(listOf("$leanHome/bin/lean", "-R", "$work", "-o", "$work/Gen.olean", "$work/Gen.lean"), path)
         return jvm to run(listOf("$leanHome/bin/lean", "--run", "$lean"), path)
     }
+
+    private fun java(classes: List<File>): List<String> = run(listOf("${System.getProperty("java.home")}/bin/java", "-cp", (classes.map { it.path } + System.getProperty("korrekt.api")).joinToString(File.pathSeparator), "difftest.MainKt"))
 
     private fun run(command: List<String>, env: Map<String, String> = emptyMap()): List<String> {
         val p = ProcessBuilder(command).redirectErrorStream(true).apply { environment() += env }.start(); p.outputStream.close()

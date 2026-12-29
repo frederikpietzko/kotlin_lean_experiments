@@ -9,7 +9,7 @@ public enum class Outcome { DONE, RETRY, GAVE_UP, NOT_RUNNING }
 
 /**
  * First in, first out. A job that fails is tried again, three times in all.
- * The queue changes in place and is not made for several threads: callers need a lock.
+ * The queue changes in place, so only one thread at a time may use it. The build only accepts callers that make sure of that, usually with a `Guarded`.
  */
 public class JobQueue {
     /** The next jobs to start. */

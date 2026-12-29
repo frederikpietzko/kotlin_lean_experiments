@@ -5,7 +5,7 @@ Three artifacts, all with version 0.1.0:
 | Artifact | Task |
 |---|---|
 | `korrekt-gradle-plugin` (id `dev.korrekt`) | Sets everything up. The only one you mention in a build |
-| `korrekt-api` | The contract functions, for JVM, iOS, macOS, Linux and Windows. Added to your dependencies by the plugin |
+| `korrekt-api` | The contract functions, `Guarded` and `parallel`, for JVM, iOS, macOS, Linux and Windows. Added to your dependencies by the plugin |
 | `korrekt-compiler-plugin` | Translates the core to Lean, runs the proofs, reports errors, removes the contracts from the compiled code |
 
 ## Use it in your build
@@ -31,6 +31,11 @@ korrekt {                                // everything in here is optional
     packages = listOf("shop.order")      // default: the whole module
     totalBoundary = true                 // public functions must not have `requires` or keep mutable objects
 }
+
+// app/build.gradle.kts, if the app uses objects of the core that change
+plugins { kotlin("jvm"); id("dev.korrekt") }
+
+korrekt { core = false }                 // nothing to prove, no Lean, but one thread at a time (see below)
 ```
 
 Every compilation of the module now includes the proofs. `./gradlew korrektVerify` also shows how each function was proved.
@@ -154,6 +159,97 @@ In **[OxCaml](https://oxcaml.org/documentation/uniqueness/borrow/)**, borrowing 
 
 [This sample](../samples/job-queue/README.md) shows a mutable core.
 
+## Lambdas
+
+There are two kinds, and they are verified in different ways. All examples in this section and the next one are [compiled and proved as a test](korrekt-compiler-plugin/src/test/data/readme).
+
+**Lambdas that run in place** can do whatever the code around them can do, also change objects and variables. That is `let`, `run`, `with`, `also`, `apply`, `takeIf`, `takeUnless`, `repeat`, and your own `inline` functions:
+
+```kotlin
+internal inline fun <T> booking(@Exclusive a: Account, fee: Long, action: (Account) -> T): T? {
+    if (a.balance < fee || fee < 0) return null
+    a.balance -= fee
+    return action(a)
+}
+fun withdraw(@Exclusive a: Account, cents: Long): Boolean {
+    ensures { r: Boolean -> a.balance == old(a.balance) - (if (r) cents + 5 else 0) }
+    if (cents < 0 || a.balance - 5 < cents) return false
+    return booking(@Exclusive a, fee = 5) { it.balance -= cents; true } ?: false
+}
+```
+
+An `inline` function is verified where it is used, because only there it is known what the lambda does. So it has no contract, and it has to be `internal` or `private`. The lambda of a loop can start with an `invariant`: `repeat(years) { i -> invariant { total == 100 + 3 * i }; total += 3 }`.
+
+**All other lambdas are values.** They can be passed, stored and returned, and contracts can talk about what they do:
+
+```kotlin
+data class Discount(val percent: Int, @Trusted val applies: (Long) -> Boolean) { init { require(percent in 0..100) } }
+
+fun price(d: Discount, cents: Long): Long {
+    ensures { r: Long -> cents !in 0..1_000_000 || r in 0..cents && (d.applies(cents) || r == cents) }
+    return if (cents in 0..1_000_000 && d.applies(cents)) cents - cents * d.percent / 100 else cents
+}
+fun atLeast(limit: Long): (Long) -> Boolean {
+    ensures { f: (Long) -> Boolean -> f(limit) }
+    return { it >= limit }
+}
+```
+
+- Nobody knows when a value is called, so it **cannot change anything**: neither an object nor a variable from around it. Of a mutable object it can only use the `val`s, because they never change.
+- It has to work for all arguments, because its callers only see its type. Put conditions into the type, such as `(Percent) -> Percent`. A `requires` in it can only talk about what it captures. It may have an `ensures`.
+- It gets up to three arguments. Arguments and results are immutable.
+
+**`@Trusted`** is needed where unverified code hands a function to the core. The proofs rely on two things that nobody checks there: the function returns, and it returns the same result for the same argument. If it throws, the exception leaves the core as a `BrokenPromise`.
+
+## Several threads
+
+The proofs assume that nobody else changes an object in the meantime. Three things make sure of that.
+
+**1. `Guarded` in the app.** The core knows nothing about threads. A `Guarded` holds an object of the core, and hands it out to one thread at a time:
+
+```kotlin
+class Till {
+    private val account = Guarded(Account(1))
+
+    fun deposit(cents: Long): Boolean = account.change { it.deposit(cents) }          // one thread at a time
+    fun covers(cents: Long): Boolean = account.look { it.covers(cents) }              // several can look at once
+}
+```
+
+The build checks the code around the core, in the same module (unless `totalBoundary` is off) and in every module with `korrekt { core = false }`:
+
+- A mutable object of the core is either local or in a `Guarded`. It cannot be in a property, a collection, or a lambda that may run later.
+- Only a new object can go into a `Guarded`, so that nobody else has it.
+- What `change` and `look` hand out cannot leave them. In `look`, only functions with `@Borrow` can be called.
+- A function that gets or returns such an object has to say so in its type. `account.change(::println)` is rejected, because `println` takes an `Any`, and then nobody can see what happens to the account.
+- A module without the plugin gets a compiler warning when it uses such an object.
+
+Using the same `Guarded` again inside of `change` or `look` fails at once instead of waiting for ever. After an `Error` inside of `change`, for example a `BrokenPromise`, the object may be half changed, and the `Guarded` refuses to hand it out again. Ordinary exceptions of your own code do no harm: every call into the core was finished before.
+
+**2. `@Portable` functions.** `val onTick: @Portable (Int) -> Int` says that any thread can call the function. Then the compiler checks each lambda that ends up there: it can only use what never changes, or what several threads can use, such as another `@Portable` function, a `Guarded`, or `java.util.concurrent`. A `Guarded` only takes objects whose functions are `@Portable`. If a class of yours is safe although the compiler cannot see why, mark the class with `@Portable`. That is a promise.
+
+**3. `parallel` in the core.** Two halves run at the same time and have to be separate:
+
+```kotlin
+internal fun depositBoth(@Exclusive a: Account, @Exclusive b: Account, cents: Long) {
+    requires { cents in 0..1000 && a.balance <= 1000 && b.balance <= 1000 }
+    parallel({ a.deposit(cents) }, { b.deposit(cents) })
+}
+```
+
+If one half changes something that the other one uses, that is a compile error. So the order makes no difference, and the proof treats them like code that runs one after the other. `parallel(first, second) { a, b -> … }` combines two results.
+
+**What this does not cover:**
+
+- **Java code, libraries, tests, and Kotlin modules without the plugin** are not checked. If a library runs your lambda in another thread and its type does not say so, nobody notices for `@Portable`. Objects of the core are safe anyway, because no lambda that may run later can use them.
+- **Initial values of top-level `val`s** are not checked for `@Portable`. They are computed when their file is first used, which may be in any thread.
+- **Two `Guarded`s can still block each other** if one thread locks A and then B, and another one B and then A.
+- **Between two calls, everything can change.** `if (till.covers(5)) till.deposit(5)` are two calls, and the proof is about each one alone. Put what belongs together into one `change`.
+- `List`, `Set` and `Map` count as immutable, although somebody could still have the same collection as a `MutableList`.
+- No coroutines: `change` cannot be suspended, and `suspend` does not exist in the core.
+
+In terms of **[OxCaml](https://oxcaml.org/documentation/parallelism/intro/)**, `@Portable` is the mode of the same name. What a portable function captures is `contended`, so only its immutable parts can be used. There is no marker for `contended` here. `Guarded` does the job of a capsule with a lock, without the keys and passwords in the types.
+
 ## The Kotlin subset
 
 Each line was tried out. Everything in the right column gives a compile error with an explanation.
@@ -162,9 +258,10 @@ Each line was tried out. Everything in the right column gives a compile error wi
 |---|---|---|
 | Types | `Int`, `Long`, `Boolean`, nullable types, `String` as an opaque value | `Double`, `BigDecimal`, `Char`, `Short`, `Byte`, `UInt`, dates, **lists, arrays**, `Pair` |
 | Classes | data and value classes, final classes with `var`, enums, sealed hierarchies, recursive types, `init { require(…) }`, computed properties, member functions | `var` in sealed hierarchies, open classes, interfaces with methods, generics, companion objects, objects with functions, enum constructors, sealed inside sealed, own getters and setters for stored properties, `lateinit` |
-| Expressions | arithmetic, comparison, `if`, `when`, smart casts, `?:`, `?.`, `!!`, `copy`, `in a..b`, `until`, default and named arguments | `===`, `==` between mutable objects without `data`, bit operations, destructuring, `as`, `coerceIn`, `abs`, string length and templates, `<` on enums |
-| Statements | local `var`, `for` over a range, `while`, `break`, early `return` | `do while`, `try`, lambdas, `suspend` |
-| Functions | public, internal, private, extension, recursive | generic functions, overloads, mutual recursion, calls to anything outside the core, including the standard library |
+| Expressions | arithmetic, comparison, `if`, `when`, smart casts, `?:`, `?.`, `!!`, `copy`, `in a..b`, `until`, default and named arguments | `===`, `==` between functions or between mutable objects without `data`, bit operations, destructuring, `as`, `coerceIn`, `abs`, string length and templates, `<` on enums |
+| Statements | local `var`, `for` over a range, `while`, `break`, early `return` | `do while`, `try`, `suspend`, `break` out of an outer loop |
+| Lambdas | [in place and as values](#lambdas), `::f`, `parallel` | `map`, `filter` and everything else on collections, function values that get or return mutable objects, `return@label` out of a loop or in the middle of an expression |
+| Functions | public, internal, private, extension, recursive, generic if `inline` | other generic functions, overloads, mutual recursion, calls of a function that a class inherits from its sealed class, calls to anything outside the core, including the rest of the standard library |
 | Contracts | everything above, calls to other core functions | "for all x in …" (use a loop or a law) |
 | Files | `const val` | other top-level properties |
 
@@ -175,8 +272,9 @@ Each line was tried out. Everything in the right column gives a compile error wi
 **Checked independently:** the statements are fixed before any hand-written Lean runs. At the end, Lean's `comparator` replays all proofs in a fresh kernel, compares the statements, and allows only Lean's three standard axioms. Five test cases try to cheat (`sorry`, own axioms, changed statements, a forged proof term), and all are rejected.
 
 **Has to be right:**
-- **The translation from Kotlin to Lean** (about 1,600 lines of Kotlin and 550 lines of Lean). If it misreads Kotlin, a proof is about different code. A test compares it with the JVM on 61,852 calls. The only differences are the 1,021 calls where the JVM wraps around, which the model reports as an overflow on purpose.
+- **The translation from Kotlin to Lean** (about 2,300 lines of Kotlin and 600 lines of Lean). If it misreads Kotlin, a proof is about different code. Tests compare it with the JVM on about 105,000 calls. The only differences are the 1,021 calls where the JVM wraps around, which the model reports as an overflow on purpose.
 - **The ownership check** (another 700 lines of Kotlin). In Lean, objects are values without an identity. If the check allowed a second reference to something that changes, a false statement could be proved. More on that below.
+- **The checks for several threads** (570 lines of Kotlin), and `Guarded` and `parallel` themselves (240 lines). If they let something through, two threads could use an object at the same time, and the proofs would say nothing about the result.
 - Lean's kernel, the Kotlin compiler after the plugin, and the machine.
 - **Your contracts.** The tool proves what you wrote, not what you meant.
 
@@ -188,7 +286,18 @@ Each line was tried out. Everything in the right column gives a compile error wi
 - **Broken on purpose.** 84 conditions of the ownership and class checks were switched off or changed, one at a time. The tests notice 81 of them. The other three are safeguards for cases that should never happen.
 - **Mistakes were found on the way.** The serious one was in an earlier version, which still inferred borrows: a function could change an object and get a second look at it through a local `var`, so a false statement could have been proved. In the current version, the comparisons found a crash and two cases where a borrow of a whole object did not end when a part of it changed. Those two could not lead to a wrong proof. Everything is fixed and has tests. That there is another mistake cannot be ruled out.
 
-**One thread at a time.** The proofs assume that nobody else changes an object during a call. Code that shares a mutable object between threads needs a lock around the core.
+**How lambdas and threads were tested.** This part is even younger, and it had more mistakes.
+
+- **JVM against Lean.** About 17,300 random programs with lambdas in place, returns out of them, function values and `parallel`, 2.5 million calls, no difference at the end. For `parallel`, the two sides ran the halves in opposite order, so a conflict between the halves would have shown up. The 300 or so programs that are part of the tests also give the same results as native programs.
+- **Attacks by hand.** Almost 400 lines that try to share an object without a lock, to change it inside of `look`, or to let two halves of `parallel` get into each other's way. All of them are part of the tests, and are rejected.
+- **`Guarded` and `parallel` at run time.** 19 tests on the JVM and native. Nine mistakes were put into them on purpose, and the tests notice all of them.
+- **Broken on purpose.** About 160 rules of these checks and of the code for lambdas were removed or changed, one at a time. In the first runs, about 30 of them went unnoticed. Now each of them has a test, or turned out to be unnecessary and is gone.
+- **Mistakes that were found, all fixed and with tests:**
+  - *False statements could be proved.* Two of these mistakes were older than the lambdas: `break@outer` was treated like `break`, and the left side of `&&` and `||` ran twice in Lean if it changed something. The third one was new: `if (c) { n = 5 } else return@let 1` lost the `n = 5`. The first random programs did not find it, because they had only simple returns.
+  - *Data races got through.* The first version of the check for `@Portable` and `Guarded` passed all its tests, and still had more than a dozen gaps, for example `look(Counter::inc)`, a `var` in a superclass, or a `(Any) -> Unit` in the place of an `(Account) -> Unit`. Removing rules one by one cannot find a rule that is missing. The attacks by hand did.
+  - *`parallel` in a thread pool* could run unrelated tasks while it waited, and these failed because they seemed to use a `Guarded` twice.
+
+After that many finds in one day, more are to be expected, above all in the checks for unverified code, because those have to know all of Kotlin and not only the subset.
 
 **Stack and memory are not modelled.** A recursion that is too deep still ends with a `StackOverflowError`, although it is proved to end.
 
@@ -206,4 +315,8 @@ Each line was tried out. Everything in the right column gives a compile error wi
 
 ## Tests
 
-`./gradlew -p tooling check` (1.8 minutes) runs 44 tests of the compiler plugin (correct code, wrong code, cheating proofs, 189 lines that break the ownership, class or boundary rules, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM) and 8 of the Gradle plugin, which are separate builds with the published artifacts.
+`./gradlew -p tooling check` (about 3 minutes) runs
+
+- 83 tests of the compiler plugin: correct code, wrong code, cheating proofs, 678 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, and modules that use a core from another module,
+- 10 tests of `Guarded` and `parallel` on the JVM, and 9 on native targets,
+- 10 tests of the Gradle plugin, which are separate builds with the published artifacts.

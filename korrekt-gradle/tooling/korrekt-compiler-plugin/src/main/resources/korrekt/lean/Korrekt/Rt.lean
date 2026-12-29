@@ -178,6 +178,48 @@ def nn (l : String) (x : Option α) : K α := match x with | some v => pure v | 
 @[spec] theorem nn.spec (l) (x : Option α) : ⦃ At l (x ≠ none) ⦄ nn l x ⦃ fun r => x = some r ⦄ := by
   cases x <;> simp [triple_iff]
 
+/-- A call of a function value. Whoever has one knows that it works for every argument. -/
+def call (l : String) (x : K α) : K α := x
+@[spec] theorem call.spec (l) (x : K α) : ⦃ At l (Returns x (fun _ => True)) ⦄ call l x ⦃ fun r => x = pure r ⦄ := by
+  rw [triple_iff]; intro h; obtain ⟨v, hv, _⟩ := (Returns_iff _ _).mp h; exact (Returns_iff _ _).mpr ⟨v, hv, hv⟩
+/-- The result of a program, if there is one. It tells the prover that a program has only one result: from `x = pure a` and `x = pure b` follows `a = b`. -/
+def out (x : K α) : Option α := match (x : Option (Except Err α)) with | some (.ok v) => some v | _ => none
+theorem out_pure (a : α) : out (pure a) = some a := rfl
+grind_pattern out_pure => (pure a : K α)
+/-- Numbers with the same value are the same, also inside of `some`. The prover works with values, so it needs to see that `some` only depends on them. -/
+def some32 (n : Int) : Option Int32 := some (Int32.ofInt n)
+def some64 (n : Int) : Option Int64 := some (Int64.ofInt n)
+theorem some32_eq (a : Int32) : some a = some32 a.toInt := by simp [some32]
+theorem some64_eq (a : Int64) : some a = some64 a.toInt := by simp [some64]
+grind_pattern some32_eq => (some a : Option Int32)
+grind_pattern some64_eq => (some a : Option Int64)
+/-- `f(x)` for a function value. It has a name because the prover looks for it: that is where it uses what is known about `f`. -/
+def app1 (f : α → K ρ) (x : α) : K ρ := f x
+def app2 (f : α → β → K ρ) (x : α) (y : β) : K ρ := f x y
+def app3 (f : α → β → γ → K ρ) (x : α) (y : β) (z : γ) : K ρ := f x y z
+/-- What is known about a function value: for arguments that passed their `init` checks (`P`), it returns, and the result satisfies `E`. -/
+def Fn0 (E : ρ → Prop) (f : K ρ) : Prop := Returns f E
+def Fn1 (P : α → Prop) (E : α → ρ → Prop) (f : α → K ρ) : Prop := ∀ x, P x → Returns (app1 f x) (E x)
+def Fn2 (P : α → Prop) (P₂ : β → Prop) (E : α → β → ρ → Prop) (f : α → β → K ρ) : Prop := ∀ x y, P x → P₂ y → Returns (app2 f x y) (E x y)
+def Fn3 (P : α → Prop) (P₂ : β → Prop) (P₃ : γ → Prop) (E : α → β → γ → ρ → Prop) (f : α → β → γ → K ρ) : Prop := ∀ x y z, P x → P₂ y → P₃ z → Returns (app3 f x y z) (E x y z)
+@[simp, grind =] theorem Fn0_eq (E : ρ → Prop) (f : K ρ) : Fn0 E f = Returns f E := rfl
+theorem Fn1.use {P : α → Prop} {E : α → ρ → Prop} {f : α → K ρ} {x} (h : Fn1 P E f) (p : P x) : Returns (app1 f x) (E x) := h x p
+theorem Fn2.use {P : α → Prop} {P₂ : β → Prop} {E : α → β → ρ → Prop} {f : α → β → K ρ} {x y} (h : Fn2 P P₂ E f) (p : P x) (p₂ : P₂ y) : Returns (app2 f x y) (E x y) := h x y p p₂
+theorem Fn3.use {P : α → Prop} {P₂ : β → Prop} {P₃ : γ → Prop} {E : α → β → γ → ρ → Prop} {f : α → β → γ → K ρ} {x y z} (h : Fn3 P P₂ P₃ E f) (p : P x) (p₂ : P₂ y) (p₃ : P₃ z) :
+    Returns (app3 f x y z) (E x y z) := h x y z p p₂ p₃
+grind_pattern Fn1.use => Fn1 P E f, app1 f x
+grind_pattern Fn2.use => Fn2 P P₂ E f, app2 f x y
+grind_pattern Fn3.use => Fn3 P P₂ P₃ E f, app3 f x y z
+theorem Fn1.else (P : α → Prop) (E : α → ρ → Prop) (f : α → K ρ) : Fn1 P E f ∨ ∃ x, P x ∧ ¬Returns (app1 f x) (E x) := by simp only [Fn1]; grind
+theorem Fn2.else (P : α → Prop) (P₂ : β → Prop) (E : α → β → ρ → Prop) (f : α → β → K ρ) : Fn2 P P₂ E f ∨ ∃ x y, P x ∧ P₂ y ∧ ¬Returns (app2 f x y) (E x y) := by simp only [Fn2]; grind
+theorem Fn3.else (P : α → Prop) (P₂ : β → Prop) (P₃ : γ → Prop) (E : α → β → γ → ρ → Prop) (f : α → β → γ → K ρ) :
+    Fn3 P P₂ P₃ E f ∨ ∃ x y z, P x ∧ P₂ y ∧ P₃ z ∧ ¬Returns (app3 f x y z) (E x y z) := by simp only [Fn3]; grind
+grind_pattern Fn1.else => Fn1 P E f
+grind_pattern Fn2.else => Fn2 P P₂ E f
+grind_pattern Fn3.else => Fn3 P P₂ P₃ E f
+theorem Returns.weaken {x : K α} {P Q : α → Prop} (h : Returns x P) (w : ∀ r, P r → Q r) : Returns x Q := by
+  obtain ⟨v, hv, hp⟩ := (Returns_iff _ _).mp h; exact (Returns_iff _ _).mpr ⟨v, hv, w v hp⟩
+
 /-- A class invariant, for a value that may be null. -/
 def OptInv (P : α → Prop) : Option α → Prop | none => True | some v => P v
 @[simp, grind =] theorem OptInv_none (P : α → Prop) : OptInv P none = True := rfl
@@ -362,14 +404,6 @@ macro "kt_split_solve" : tactic => `(tactic| (
   all_goals (repeat' apply And.intro)
   all_goals (first | omega | (false_or_by_contra; kt_products; (first | omega | grind)))
   done))
-/-- Closes the goal with the help of `kt_products`, or leaves it as it was. -/
-macro "kt_nonlinear" : tactic => `(tactic| kt_try (
-  (try subst_vars)
-  (try simp +zetaDelta only [Kt.At_eq, Kt.meet_and, kt_unfold, Int32.reduceToInt, Int64.reduceToInt] at *)
-  first
-  | kt_budget ((try simp); kt_split_solve)
-  | kt_budget (simp [*]; kt_split_solve)))
-
 /-! ### Contracts that call functions
 
 `depth(rest) + depth(done) == old(depth(list))` cannot be left to `grind` alone: it would unfold `depth` again and again, and does not find
@@ -437,6 +471,16 @@ elab "kt_facts" : tactic => liftMetaTactic fun g => do
     g.assign m
     return [m.mvarId!]
 
+/-- Closes the goal with the help of `kt_products`, or leaves it as it was. -/
+macro "kt_nonlinear" : tactic => `(tactic| kt_try (
+  (try subst_vars)
+  (try simp +zetaDelta only [Kt.At_eq, Kt.meet_and, Kt.Fn0_eq, kt_unfold, Int32.reduceToInt, Int64.reduceToInt] at *)
+  first
+  | kt_budget ((try simp); kt_split_solve)
+  | kt_budget (simp [*]; kt_split_solve)
+  -- Inside of a loop with `return`, the invariants only hold for `ret = none`, which has to be found first.
+  | kt_budget ((simp only [Bool.false_eq_true, or_false] at *); kt_facts; (try simp only [forall_const] at *); kt_facts; (try simp); kt_split_solve)))
+
 open Lean Elab Tactic Meta in
 /-- `kt_instances [k, ..] [f, ..]`: applies the contracts `k` to every call of the functions `f` in the goal and the hypotheses. -/
 elab "kt_instances" "[" ks:ident,* "]" "[" fs:ident,* "]" : tactic => do
@@ -503,6 +547,7 @@ def oneOf (xs : Array α) (h : xs.size ≠ 0 := by decide) : Gen α := fun _ => 
 def anInt : Gen Int := fun _ => do let xs ← read; return xs.getD (← pick xs.size) 0
 def maybe (g : ReaderT (Array Int) (StateM UInt64) α) : ReaderT (Array Int) (StateM UInt64) (Option α) := do
   if (← pick 3) = 0 then return none else return some (← g)
+instance : Samples Unit := ⟨fun _ => return ()⟩
 instance : Samples Int32 := ⟨fun d => return Int32.ofInt (← anInt d)⟩
 instance : Samples Int64 := ⟨fun d => return Int64.ofInt (← anInt d)⟩
 instance : Samples Bool := ⟨oneOf #[true, false]⟩

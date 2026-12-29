@@ -2,6 +2,7 @@ package korrekt.plugin
 
 import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrFile
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.path
 import org.jetbrains.kotlin.ir.util.kotlinFqName
@@ -91,8 +92,8 @@ class Verifier(private val claims: Claims, private val files: List<IrFile>, priv
         for ((c, goals) in open) {
             val function = readableName(c).substringAfterLast('.')
             val proofFile = File(c.file.path).nameWithoutExtension + ".lean"
-            val note = examples[c.name]
-                ?: "\n  no counterexample found by testing: the claim may be true and need a proof in $proofFile, or a stronger contract or invariant"
+            val note = examples[c.name] ?: if (c.cex.isEmpty()) "\n  not searched for a counterexample, because there are functions among the arguments or in the result: the claim may be true and need a proof in $proofFile, or a stronger contract" else
+                "\n  no counterexample found by testing: the claim may be true and need a proof in $proofFile, or a stronger contract or invariant"
             // Show the counterexample at the claim it violates, if that one is open.
             val returns = "-> returns" in note
             val best = goals.take(4).indexOfFirst { ("ensures of" in it.substringBefore('⟧') || "of the result" in it.substringBefore('⟧')) == returns }.coerceAtLeast(0)
@@ -112,6 +113,10 @@ class Verifier(private val claims: Claims, private val files: List<IrFile>, priv
 
     private fun readableName(c: Contract): String {
         val f = c.fn
+        claims.core.lambdas[f]?.let { l -> return readableName(l.owner) + ", lambda in line ${c.file.fileEntry.getLineNumber(l.source.startOffset) + 1}" }
+        return readableName(f)
+    }
+    private fun readableName(f: IrFunction): String {
         val name = if (f is IrConstructor) f.parentAsClass.kotlinFqName.asString() + " (init)"
         else ((f as IrSimpleFunction).correspondingPropertySymbol?.owner?.name ?: f.name).asString().let { f.kotlinFqName.parent().asString().removeSuffix(".$it") + "." + it }
         val sameName = contracts.count { it.fn is IrSimpleFunction && it.fn.kotlinFqName == f.kotlinFqName } > 1
@@ -136,7 +141,7 @@ class Verifier(private val claims: Claims, private val files: List<IrFile>, priv
             val result = run()
             val found = result.messages.firstNotNullOfOrNull { Regex("KT-CEX⟦(.*?)⟧⟦(.*?)⟧⟦(.*)⟧", RegexOption.DOT_MATCHES_ALL).find(it.text) }
             when {
-                found != null -> c.name to "\n  counterexample (executed): ${found.groupValues[2]} -> ${found.groupValues[3]}"
+                found != null -> c.name to "\n  counterexample (executed): ${found.groupValues[2].ifEmpty { "no arguments" }} -> ${found.groupValues[3]}"
                 result.errors.isNotEmpty() -> c.name to "\n  no counterexample: the search itself failed (${result.errors.first().text.lines().first().take(150)})"
                 else -> null
             }

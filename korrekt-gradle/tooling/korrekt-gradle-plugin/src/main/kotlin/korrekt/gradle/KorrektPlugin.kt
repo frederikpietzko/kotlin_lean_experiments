@@ -17,11 +17,18 @@ import org.jetbrains.kotlin.gradle.plugin.SubpluginArtifact
 import org.jetbrains.kotlin.gradle.plugin.SubpluginOption
 import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import org.jetbrains.kotlin.gradle.tasks.AbstractKotlinCompile
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 import java.io.File
 import java.util.Properties
 
 /** `korrekt { }` in a build script. */
 abstract class KorrektExtension {
+    /**
+     * False for a module that has no verified code, but uses mutable objects of a verified core. Then nothing is proved, and Lean is not needed.
+     * The build checks what the proofs of the core rely on: only one thread at a time uses such an object. Default: true.
+     */
+    abstract val core: Property<Boolean>
+
     /** Packages to verify, each with its subpackages. Empty: the whole module. */
     abstract val packages: ListProperty<String>
 
@@ -41,15 +48,19 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
 
     override fun apply(target: Project) {
         val korrekt = target.extensions.create("korrekt", KorrektExtension::class.java)
+        korrekt.core.convention(true)
         korrekt.totalBoundary.convention(true)
         korrekt.verify.convention(target.providers.gradleProperty("korrekt.verify").map { it.toBoolean() }.orElse(true))
         korrekt.leanHome.convention(target.layout.dir(findLean(target)))
 
-        val api = "dev.korrekt:korrekt-api:${version("korrekt")}"
-        target.pluginManager.withPlugin("org.jetbrains.kotlin.jvm") { target.dependencies.add("implementation", api) }
+        val library = "dev.korrekt:korrekt-api:${version("korrekt")}"
+        // `api`: the classes of a core carry annotations for the modules that use them.
+        target.pluginManager.withPlugin("org.jetbrains.kotlin.jvm") { target.dependencies.add("api", library) }
         target.pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
-            target.extensions.getByType(KotlinMultiplatformExtension::class.java).sourceSets.getByName("commonMain").dependencies { implementation(api) }
+            target.extensions.getByType(KotlinMultiplatformExtension::class.java).sourceSets.getByName("commonMain").dependencies { api(library) }
         }
+        // Everybody else gets a warning when using mutable objects of a core, because nothing checks that there. Tests are not checked, but usually need no threads.
+        target.tasks.withType(KotlinCompilationTask::class.java).configureEach { it.compilerOptions.optIn.add("korrekt.MutableCore") }
         target.tasks.register("korrektVerify", KorrektReport::class.java) {
             it.group = "verification"
             it.description = "Compiles the verified code of every target and shows how each function was proved"
@@ -88,9 +99,11 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
         project.tasks.named("korrektVerify", KorrektReport::class.java) { it.reports.from(project.files(report).builtBy(kotlinCompilation.compileTaskProvider)) }
 
         return project.provider {
-            val lean = korrekt.leanHome.orNull?.asFile
-            if (lean == null && korrekt.verify.get()) throw GradleException(MISSING_LEAN)
+            val core = korrekt.core.get(); val lean = if (core) korrekt.leanHome.orNull?.asFile else null
+            if (!core && korrekt.packages.get().isNotEmpty()) throw GradleException("korrekt: 'packages' are the ones to verify, but 'core = false' says that there are none")
+            if (core && lean == null && korrekt.verify.get()) throw GradleException(MISSING_LEAN)
             korrekt.packages.get().map { SubpluginOption("package", it) } + listOf(
+                SubpluginOption("check", if (core) "core" else "users"),
                 SubpluginOption("boundary", if (korrekt.totalBoundary.get()) "total" else "open"),
                 SubpluginOption("verify", korrekt.verify.get().toString()),
                 SubpluginOption("reuse", reuse.get()),

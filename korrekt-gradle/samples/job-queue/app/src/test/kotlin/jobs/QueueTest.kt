@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -46,14 +48,26 @@ class QueueTest {
         assertNull(queue.start()); assertEquals(n, queue.runningCount)
     }
 
-    /** The proofs assume one thread at a time. This test is about the lock in [SharedQueue]. */
+    /** One thread at a time uses the queue: the build checks that. This test is about the rest of [SharedQueue], for example that the work is there when a job starts. */
     @Test fun `every job is done once with many workers`() {
-        val queue = SharedQueue<Int>(); val done = ConcurrentHashMap<Int, Int>()
-        repeat(2_000) { queue.submit(it) }
-        List(8) { w -> thread {
-            val random = Random(w)
-            while (true) { val (id, item) = queue.start() ?: break; if (queue.finish(id, random.nextInt(4) > 0) == Outcome.DONE) done.merge(item, 1, Int::plus) }
-        } }.forEach { it.join() }
+        val queue = SharedQueue<Int>(); val done = ConcurrentHashMap<Int, Int>(); val open = AtomicInteger(2_000); val failure = AtomicReference<Throwable>()
+        // The queue stays nearly empty, so that a job is started as soon as it is there.
+        val submitting = thread { for (item in 0 until 2_000) { while (queue.state().waiting > 0 && failure.get() == null) Thread.onSpinWait(); queue.submit(item) } }
+        val working = List(8) { w -> thread {
+            try {
+                val random = Random(w)
+                while (open.get() > 0 && failure.get() == null) {
+                    val (id, item) = queue.start() ?: continue
+                    when (queue.finish(id, random.nextInt(4) > 0)) {
+                        Outcome.DONE -> { done.merge(item, 1, Int::plus); open.decrementAndGet() }
+                        Outcome.GAVE_UP -> open.decrementAndGet()
+                        else -> {}
+                    }
+                }
+            } catch (e: Throwable) { failure.set(e) }
+        } }
+        (working + submitting).forEach { it.join() }
+        failure.get()?.let { throw it }
         val state = queue.state()
         assertEquals(2_000, state.done + state.failed); assertEquals(state.done, done.size); assertEquals(0, state.waiting + state.running)
         assertEquals(setOf(1), done.values.toSet())
