@@ -41,6 +41,7 @@ The model: a computation is `Kt.K α`, with a value, an error (`overflow`, `divB
 - A step that reads the compiler's tree of the program is never `concurrent`: the tree creates parts of itself on demand, and nothing in it is made for several threads. Only steps with text, files and processes run at the same time, like checkers.
 - A new translator, checker, check or extension needs no change here: the README says how (`Trying another prover`), and `Fakes.kt` in the tests of the compiler plugin has one of each. Everything that reads code keeps the first rule: `fail` inside of `run.guard`.
 - `trace=FILE` as an option writes which step took how long. `set=KEY=VALUE` reaches a part as `run.settings["KEY"]`.
+- A checker fetches the prover that it needs on its own: `run.settings.fetched.get(name, what, Archive(url, sha256))` in `korrekt-pipeline`, `Tools.kt`. The Lean checker does so when nobody says where Lean is (`LeanRelease` in `LeanToolchain.kt`: one hash for each kind of machine, new ones for a new version of Lean). The tests never fetch 1 GB: they serve small archives from this machine, and `without = setOf("lean")` in `compile` leaves the option out. A compiler holds its messages back until it is done, so the note about a long download comes from the Gradle plugin (`FetchNotice`).
 
 ## The fast loop
 
@@ -122,6 +123,7 @@ python3 $L steps order-book match vc18                        # which step of kt
 - macOS has no `timeout`: `perl -e 'alarm 60; exec @ARGV' COMMAND`.
 - Measure times one after another on an idle machine, and say how. Four builds at once take twice as long.
 - If you put a mistake into the sources to test something, check with `git diff` afterwards that it is gone.
+- **`File.deleteRecursively()` goes through symbolic links** to directories and empties what is behind them. A test that put a link to the Lean installation into its folder, and cleaned the folder that way, emptied the installation on its second run. Delete with `remove(file)` from `korrekt-pipeline` (`Files.kt`), which deletes a link as a link, and never link to a real installation from a directory of the tests: a small script that prints a version is enough to see which program the checker runs.
 
 ## Decisions that stand
 

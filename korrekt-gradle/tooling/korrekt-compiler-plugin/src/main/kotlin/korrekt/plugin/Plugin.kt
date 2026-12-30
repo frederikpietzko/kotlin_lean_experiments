@@ -38,7 +38,9 @@ private val OPTIONS = CompilerConfigurationKey<Map<String, String>>("korrekt opt
 class KorrektCommandLineProcessor : CommandLineProcessor {
     override val pluginId = PLUGIN_ID
     override val pluginOptions = listOf(
-        CliOption("lean", "<dir>", "Lean installation (the directory that contains bin/lean), for the checker 'lean'", required = false),
+        CliOption("lean", "<dir>", "Lean installation (the directory that contains bin/lean), for the checker 'lean'; default: the checker fetches Lean itself", required = false),
+        CliOption("tools", "<dir>", "directory for the tools that checkers fetch themselves, such as Lean, shared by all compilations on this machine; default: .korrekt in the home directory", required = false),
+        CliOption("download", "true|false", "false: a checker does not fetch a tool that is missing, and says so instead", required = false),
         CliOption("work", "<dir>", "directory for what translators and checkers write, such as the generated Lean files"),
         CliOption("cache", "<dir>", "directory for what other compilations can use again, such as the compiled Lean runtime and finished proofs"),
         CliOption("package", "<a.b>", "a package to verify, with its subpackages; default: the whole module", required = false, allowMultipleOccurrences = true),

@@ -213,6 +213,22 @@ class KorrektPluginTest {
         gradle("korrektVerify", "-Pkorrekt.checker=count", "-Pkorrekt.leanHome=$dir").build().shows("korrekt, jvm: 2 claims counted")
     }
 
+    /** Nobody has to install Lean. How it is fetched is tested with the pipeline, without a download of 1 GB: here is that the build asks for it. */
+    @Test fun `fetches Lean on a machine that has none or another version, but not offline`() {
+        val home = File(dir, "home").apply { mkdirs() }
+        // Another version, as a plain installation on the PATH.
+        for (program in listOf("lean", "leanexport")) file("other/bin/$program", "#!/bin/sh\necho 'Lean (version 4.20.0, Release)'").setExecutable(true)
+        file("other/include/lean/version.h", "#define LEAN_VERSION_STRING \"4.20.0\"")
+        val path = (listOf("$dir/other/bin") + System.getenv("PATH").split(File.pathSeparator).filter { !File(it, "lean").exists() }).joinToString(File.pathSeparator)
+        val offline = gradle("korrektVerify", "--offline", "-Duser.home=$home", "-Pkorrekt.tools=$home/tools").withEnvironment(System.getenv() - "LEAN_HOME" + ("PATH" to path))
+        offline.buildAndFail().shows("Lean 4.37.1 is not on this machine, and this build may not download it. Install Lean 4.37.1")
+        // What is in the directory for fetched tools is what the build runs, whatever this kind of machine is called. It is not Lean
+        // here, and never a link to the real one: cleaning up could go through the link and empty the installation.
+        for (machine in listOf("darwin", "darwin_aarch64", "linux", "linux_aarch64"))
+            file("home/tools/lean-4.37.1-$machine/bin/lean", "#!/bin/sh\necho 'Lean (version 0.0.0, a test)'").setExecutable(true)
+        offline.buildAndFail().shows("korrekt needs Lean 4.37.1, but $home/tools/lean-4.37.1-", " has: Lean (version 0.0.0, a test)")
+    }
+
     @Test fun `explains a wrong setup`() {
         buildScript("jvm", more = """korrekt { core = false; packages = listOf("demo") }""")
         gradle("compileKotlin").buildAndFail().shows("'packages' are the ones to verify, but 'core = false' says that there are none")

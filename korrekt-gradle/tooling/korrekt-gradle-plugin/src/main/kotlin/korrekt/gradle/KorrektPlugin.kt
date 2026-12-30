@@ -1,7 +1,9 @@
 package korrekt.gradle
 
+import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.Task
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.ListProperty
@@ -38,8 +40,27 @@ abstract class KorrektExtension {
     /** Default: true, or the Gradle property `korrekt.verify`. False compiles without proving anything and prints a warning. */
     abstract val verify: Property<Boolean>
 
-    /** Lean installation. Default: `korrekt.leanHome`, `LEAN_HOME`, then the usual places of mise, elan and `PATH`. */
+    /**
+     * Lean installation. Default: `korrekt.leanHome`, `LEAN_HOME`, then the usual places of mise, elan and `PATH`. If there is none, the
+     * compiler plugin fetches Lean itself, once for this machine.
+     */
     abstract val leanHome: DirectoryProperty
+}
+
+/** The only version of Lean that the checker accepts. */
+private const val LEAN = "4.37.1"
+
+/**
+ * Says that the compiler plugin is about to fetch Lean, which takes minutes. The plugin cannot say so itself, because a compiler shows
+ * its messages when it is done.
+ */
+private class FetchNotice(private val fetches: Provider<Boolean>, private val tools: Provider<File>) : Action<Task> {
+    override fun execute(task: Task) {
+        val directory = tools.get()
+        // The checker calls the directory lean-<version>-<kind of machine>, and what it has not finished ends in ".new".
+        val there = directory.list().orEmpty().any { it.startsWith("lean-$LEAN-") && !it.endsWith(".new") && File(directory, it).isDirectory }
+        if (fetches.get() && !there) task.logger.lifecycle("korrekt: there is no Lean $LEAN on this machine. If a proof needs it, the compiler fetches it now, once: about 1 GB, and 3.5 GB unpacked in $directory")
+    }
 }
 
 class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
@@ -92,6 +113,14 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
         // Who writes the claims and who decides them: other ones than Lean, if their jars are on the class path of the compiler plugin.
         fun names(property: String) = project.providers.gradleProperty(property).map { all -> all.split(',').map { it.trim() }.filter { it.isNotEmpty() } }.orElse(emptyList())
         val translators = names("korrekt.translator"); val checkers = names("korrekt.checker")
+        // What a checker misses on this machine, it fetches into a directory that all builds share. Not in a build that has to do without the internet.
+        val tools = project.providers.gradleProperty("korrekt.tools").orElse(project.providers.systemProperty("user.home").map { "$it/.korrekt" }).map { File(it).absoluteFile }
+        val offline = project.gradle.startParameter.isOffline
+        // Lean is one checker among others. Without a choice it is the one that decides.
+        val fetchesLean = project.provider {
+            val byLean = checkers.get().ifEmpty { translators.get() }.let { it.isEmpty() || "lean" in it }
+            korrekt.core.get() && korrekt.verify.get() && byLean && !korrekt.leanHome.isPresent && !offline
+        }
 
         kotlinCompilation.compileTaskProvider.configure { task ->
             task.inputs.files(proofFiles).withPropertyName("korrektProofs").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -99,15 +128,13 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
             task.outputs.file(report).withPropertyName("korrektReport")
             // A proof needs all functions of the core, but an incremental compilation only sees the changed files.
             if (task is AbstractKotlinCompile<*>) task.incremental = false
+            task.doFirst(FetchNotice(fetchesLean, tools))
         }
         project.tasks.named("korrektVerify", KorrektReport::class.java) { it.reports.from(project.files(report).builtBy(kotlinCompilation.compileTaskProvider)) }
 
         return project.provider {
             val core = korrekt.core.get(); val lean = if (core) korrekt.leanHome.orNull?.asFile else null
             if (!core && korrekt.packages.get().isNotEmpty()) throw GradleException("korrekt: 'packages' are the ones to verify, but 'core = false' says that there are none")
-            // Lean is one checker among others. Without a choice it is the one that decides, so it has to be there.
-            val byLean = checkers.get().ifEmpty { translators.get() }.let { it.isEmpty() || "lean" in it }
-            if (core && lean == null && korrekt.verify.get() && byLean) throw GradleException(MISSING_LEAN)
             // The compiler cuts the value of an option at each comma, so each name is an option of its own.
             korrekt.packages.get().map { SubpluginOption("package", it) } + translators.get().map { SubpluginOption("translator", it) } + checkers.get().map { SubpluginOption("checker", it) } + listOf(
                 SubpluginOption("check", if (core) "core" else "users"),
@@ -115,12 +142,13 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
                 SubpluginOption("verify", korrekt.verify.get().toString()),
                 SubpluginOption("reuse", reuse.get()),
                 // Paths of this machine and the time limit do not influence a successful result, so they are not inputs of the task.
-                InternalSubpluginOption("lean", lean?.path ?: "none"),
+                InternalSubpluginOption("tools", tools.get().path),
+                InternalSubpluginOption("download", (!offline).toString()),
                 InternalSubpluginOption("timeout", timeout.get().also { if ((it.toLongOrNull() ?: 0) <= 0) throw GradleException("korrekt: -Pkorrekt.timeout needs a number of seconds, not '$it'") }),
                 InternalSubpluginOption("work", work.get().asFile.path),
                 InternalSubpluginOption("cache", cache.path),
                 InternalSubpluginOption("report", report.get().asFile.path),
-            )
+            ) + listOfNotNull(lean?.let { InternalSubpluginOption("lean", it.path) }) // without it, the checker uses the Lean that it fetches itself
         }
     }
 
@@ -129,8 +157,10 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
         val home = providers.systemProperty("user.home")
         fun installed(path: String) = home.map { File(it, path) }.filter { it.resolve("bin/lean").canExecute() }
         val onPath = providers.environmentVariable("PATH").map { path ->
-            // bin/lean of a plain installation. Shims of version managers are skipped: they do not say where Lean is.
-            path.split(File.pathSeparator).map { File(it) }.filter { it.resolve("lean").canExecute() && it.resolve("leanexport").canExecute() }.map { it.parentFile }.firstOrNull() ?: NONE
+            // bin/lean of a plain installation. Shims of version managers are skipped: they do not say where Lean is. Another version is
+            // skipped as well: with it nothing would be proved, and without it the compiler plugin fetches the right one.
+            path.split(File.pathSeparator).map { File(it) }.filter { it.resolve("lean").canExecute() && it.resolve("leanexport").canExecute() }.map { it.parentFile }
+                .firstOrNull { home -> runCatching { "LEAN_VERSION_STRING \"$LEAN\"" in home.resolve("include/lean/version.h").readText() }.getOrDefault(false) } ?: NONE
         }.filter { it != NONE }
         return providers.gradleProperty("korrekt.leanHome").map { File(it) }
             .orElse(providers.environmentVariable("LEAN_HOME").map { File(it) })
@@ -140,9 +170,6 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
     }
 
     private companion object {
-        const val LEAN = "4.37.1"
         val NONE = File("")
-        const val MISSING_LEAN = "korrekt needs Lean $LEAN and did not find it. Install it with 'mise use lean@$LEAN' or 'elan toolchain install leanprover/lean4:v$LEAN', " +
-            "or set LEAN_HOME or the Gradle property korrekt.leanHome. To build without proofs, use -Pkorrekt.verify=false."
     }
 }

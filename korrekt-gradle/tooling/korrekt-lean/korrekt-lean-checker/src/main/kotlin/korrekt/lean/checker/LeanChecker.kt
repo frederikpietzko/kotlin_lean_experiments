@@ -6,6 +6,7 @@ import korrekt.pipeline.Checker
 import korrekt.pipeline.Problem
 import korrekt.pipeline.Run
 import korrekt.pipeline.Verdict
+import korrekt.pipeline.fetched
 import korrekt.pipeline.locked
 import korrekt.pipeline.sha256
 import java.io.File
@@ -26,8 +27,8 @@ class LeanChecker : Checker {
 class Verifier(private val claims: LeanProblem, private val work: File, private val build: Run) {
     private val options = build.settings
     private val contracts = claims.contracts
-    /** The Lean installation is the directory that contains `bin/lean`. Without one, [LeanToolchain.prepare] says so. */
-    private val lean = LeanToolchain(File(options["lean"] ?: "none").absoluteFile, work, options.cache)
+    /** The Lean installation is the directory that contains `bin/lean`. Without the option, the checker uses the one that it fetches itself. */
+    private val lean = LeanToolchain(options["lean"]?.let { File(it).absoluteFile }, work, options.cache, options.fetched)
 
     /** A hand-written proof file: `Foo.lean` next to `Foo.kt`. A theorem `<function>.proof` in it replaces the automatic proof. */
     private inner class ProofFile(val source: File, index: Int) {

@@ -39,9 +39,10 @@ def with_limit(seconds, cmd, **kw): return run(['perl', '-e', f'alarm {seconds};
 
 @functools.cache
 def home(tool, variable, program):
-    """Installation folder of Java or Lean: from the environment, otherwise from mise."""
+    """Installation folder of Java or Lean: from the environment, otherwise from mise, otherwise what a build has fetched itself."""
     candidates = [os.environ.get(variable)]
     if shutil.which('mise'): candidates.append(run(['mise', 'where', tool], cwd=GRADLE).stdout.strip())
+    candidates += sorted(c for c in (Path.home() / '.korrekt').glob(f'{tool}-*') if c.suffix != '.new')
     for c in candidates:
         if c and (Path(c) / 'bin' / program).exists(): return Path(c)
     stop(f'{program} not found. Set {variable}, or run `mise install` in {GRADLE}')

@@ -12,6 +12,10 @@ class Settings(private val values: Map<String, String>) {
     val work: File get() = File(values.getValue("work")).absoluteFile
     /** Directory for what can be used again by other compilations. */
     val cache: File get() = File(values.getValue("cache")).absoluteFile
+    /** Directory for the tools that checkers fetch themselves, such as a prover. All compilations on this machine share it. */
+    val tools: File get() = (values["tools"]?.let { File(it) } ?: File(System.getProperty("user.home"), ".korrekt")).absoluteFile
+    /** False: nothing is fetched from the internet, and a checker says what it misses. */
+    val download = values["download"] != "false"
     val packages = list("package")
     val report = values["report"]?.let { File(it).absoluteFile }
     val totalBoundary = values["boundary"] == "total"

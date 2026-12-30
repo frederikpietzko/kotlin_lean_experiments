@@ -20,7 +20,7 @@ mise run check                  # prove, build and test everything
 mise run run:desktop            # or run:exchange, run:breaker, run:metrics, run:logs, run:jobs, run:spring-boot, run:ktor, run:java, run:getting-started
 ```
 
-Without mise: install Java 21 or newer and Lean 4.37.1 (for example with elan), then use `./gradlew korrektVerify` and `./gradlew check`.
+Without mise: install Java 21 or newer, then use `./gradlew korrektVerify` and `./gradlew check`. A Lean 4.37.1 that is installed already is found (`LEAN_HOME`, mise, elan, `PATH`). Otherwise the first build fetches it into `~/.korrekt`: about 1 GB to download, 3.5 GB on disk.
 
 ## What is here
 

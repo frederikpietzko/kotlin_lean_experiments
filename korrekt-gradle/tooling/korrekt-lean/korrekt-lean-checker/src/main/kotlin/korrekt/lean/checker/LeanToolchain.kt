@@ -2,6 +2,9 @@ package korrekt.lean.checker
 
 import korrekt.lean.LEAN_VERSION
 import korrekt.lean.LeanRuntime
+import korrekt.pipeline.Archive
+import korrekt.pipeline.NoTool
+import korrekt.pipeline.Tools
 import korrekt.pipeline.locked
 import korrekt.pipeline.sha256
 import java.io.File
@@ -18,8 +21,39 @@ class LeanFailure(message: String) : Exception(message)
 
 private const val TIMEOUT = 124
 
-/** The external Lean programs, working in the directory [work]. */
-class LeanToolchain(private val home: File, private val work: File, cache: File) {
+/**
+ * The releases of Lean, for a machine that has none: one archive for each kind of machine, and the hash that it must have. The hashes
+ * are those that GitHub shows for the files of the release v4.37.1.
+ */
+object LeanRelease {
+    private val archives = mapOf(
+        "darwin_aarch64" to "9a8b6e4ada5a92736a48dbb841fe7ce8a87a716adaa1b55cf84734e6c73f409d",
+        "darwin" to "eca187bcedcdd372d6c675cda394c6005b36194c7bcc3e4ecd5799b308e7f156",
+        "linux_aarch64" to "8cb24d17a0aeab2d3d81b2113e31775e5130a5b0da61afd6f1f1675371ca2f21",
+        "linux" to "989267d989e6fa830df3106dc5fccddc97abf63e3ad9e19e697f47df62e5094c",
+    )
+
+    /** How the releases call this kind of machine. They exist for others as well, but the checker was never tried there. */
+    val machine: String = run {
+        val system = System.getProperty("os.name").lowercase(); val processor = System.getProperty("os.arch").lowercase()
+        val os = when { system.startsWith("mac") -> "darwin"; system.startsWith("linux") -> "linux"; else -> system.substringBefore(' ') }
+        when (processor) { "aarch64", "arm64" -> "${os}_aarch64"; "x86_64", "amd64" -> os; else -> "${os}_$processor" }
+    }
+
+    /** The directory of the fetched Lean among the tools. */
+    val name = "lean-$LEAN_VERSION-$machine"
+    val archive: Archive? = archives[machine]?.let { Archive("https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-$machine.zip", it) }
+}
+
+/** The external Lean programs, working in the directory [work]. Without [given], Lean is the one among the [tools], fetched if it is not there. */
+class LeanToolchain(private val given: File?, private val work: File, cache: File, private val tools: Tools) {
+    /** Only needed when something is proved: a result that is there already needs no Lean. */
+    private val home: File by lazy {
+        given ?: try { tools.get(LeanRelease.name, "Lean $LEAN_VERSION", LeanRelease.archive) } catch (e: NoTool) {
+            throw LeanFailure("${e.message}. Install Lean $LEAN_VERSION, for example with 'mise use lean@$LEAN_VERSION' or 'elan toolchain install leanprover/lean4:v$LEAN_VERSION', " +
+                "and say where it is: with LEAN_HOME or the Gradle property korrekt.leanHome, or with the option 'lean' of the compiler plugin")
+        }
+    }
     private val runtimeSource = LeanRuntime.source
     private val runtime = File(cache, "runtime-" + sha256(listOf(runtimeSource, LEAN_VERSION)).take(16))
     /** Everything outside the generated files that influences a verdict. */

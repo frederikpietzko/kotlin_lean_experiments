@@ -46,7 +46,7 @@ dependencies { implementation(project(":samples:NAME:core")) }
 ```
 
 - Copy both files from `samples/log-merge`. Outside of this repository, see "Use it in your build" in the tooling README.
-- Kotlin 2.5.0 and Lean 4.37.1, exactly. `mise install` in `korrekt-gradle` gets both Java and Lean.
+- Kotlin 2.5.0 and Lean 4.37.1, exactly. `mise install` in `korrekt-gradle` gets both Java and Lean. A build on a machine without Lean fetches it itself into `~/.korrekt` (1 GB, once), unless it runs with `--offline`.
 - The app needs the plugin too if it touches mutable objects of the core. Without it there are only warnings.
 - To verify one package instead of a module: `korrekt { packages = listOf("shop.order") }`.
 - Options: `-Pkorrekt.verify=false` (no proofs), `-Pkorrekt.reuse=false` (prove again), `-Pkorrekt.timeout=20` (stop the whole core after 20 s, and name what is not finished).

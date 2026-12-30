@@ -1,6 +1,8 @@
 package korrekt.plugin
 
 import korrekt.lean.LEAN_VERSION
+import korrekt.lean.checker.LeanRelease
+import korrekt.pipeline.remove
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
@@ -27,7 +29,7 @@ internal class Compilation(val exit: ExitCode, val errors: List<String>, val inf
 }
 
 /** Compiles `src/test/data/<name>`, or [source], with the plugin, as Gradle would. */
-internal fun compile(name: String, vararg options: String, plugin: Boolean = true, into: String = name, classpath: List<File> = emptyList(), source: File = File(data, name), more: K2JVMCompilerArguments.() -> Unit = {}): Compilation {
+internal fun compile(name: String, vararg options: String, plugin: Boolean = true, into: String = name, classpath: List<File> = emptyList(), source: File = File(data, name), without: Set<String> = emptySet(), more: K2JVMCompilerArguments.() -> Unit = {}): Compilation {
     val errors = mutableListOf<String>(); val info = StringBuilder(); val places = mutableListOf<Pair<String, String>>()
     val collector = object : MessageCollector {
         override fun clear() {}
@@ -38,7 +40,7 @@ internal fun compile(name: String, vararg options: String, plugin: Boolean = tru
     }
     val base = mapOf("lean" to "$leanHome", "work" to "$out/$into/lean", "cache" to "$out/cache", "package" to "bank.core", "reuse" to "false")
     val given = options.map { it.substringBefore('=') to it.substringAfter('=') } // some options can be given several times
-    val all = base.filterKeys { k -> given.none { it.first == k } }.toList() + given
+    val all = base.filterKeys { k -> k !in without && given.none { it.first == k } }.toList() + given
     val exit = K2JVMCompiler().exec(collector, Services.EMPTY, K2JVMCompilerArguments().apply {
         freeArgs = listOf(source.path)
         destination = File(out, "$into/classes").apply { deleteRecursively() }.path
@@ -161,6 +163,25 @@ class PluginTest {
         compile("core", into = "finished")
         val lean = File(out, "finished/lean")
         assertEquals(Regex("theorem (\\S+\\.proof)").findAll(File(lean, "Auto.lean").readText()).map { it.groupValues[1] }.toSet(), File(lean, "done.txt").readLines().toSet())
+    }
+
+    /** Nobody has to install Lean. Fetching itself is tested with the pipeline: here is what the checker makes of it. */
+    @Test fun `without a Lean that somebody named, the checker takes the one among the tools`() {
+        // A cache of its own: with the compiled runtime of the other tests, nobody would ask the program below for its version.
+        val tools = File(out, "tools"); val cache = File(out, "tools-cache")
+        remove(tools); remove(cache); tools.mkdirs()
+        val missing = compile("exchange", "tools=$tools", "cache=$cache", "download=false", into = "lean-missing", without = setOf("lean"))
+        assertEquals(1, missing.errors.size, missing.errors.joinToString("\n"))
+        assertTrue(missing.errors.single().startsWith("[korrekt] Lean $LEAN_VERSION is not on this machine, and this build may not download it. Install Lean $LEAN_VERSION, for example with "), missing.errors.single())
+        // What is among the tools is what the checker runs. It is not Lean here, and never a link to the real one: a test that
+        // cleaned up with `deleteRecursively` went through such a link and emptied the Lean installation of the machine.
+        val fetched = File(tools, LeanRelease.name)
+        File(fetched, "bin/lean").apply { parentFile.mkdirs(); writeText("#!/bin/sh\necho 'Lean (version 0.0.0, a test)'\n"); setExecutable(true) }
+        val used = compile("exchange", "tools=$tools", "cache=$cache", "download=false", into = "lean-fetched", without = setOf("lean"))
+        assertEquals(listOf("[korrekt] korrekt needs Lean $LEAN_VERSION, but $fetched has: Lean (version 0.0.0, a test)"), used.errors)
+        // A directory that somebody named is never replaced by another one.
+        val wrong = compile("exchange", "lean=$tools", "tools=$tools", "cache=$cache", into = "lean-wrong")
+        assertEquals(listOf("[korrekt] no Lean installation at $tools (bin/lean is missing)"), wrong.errors)
     }
 
     /** Names that would silently change their meaning in Lean. */

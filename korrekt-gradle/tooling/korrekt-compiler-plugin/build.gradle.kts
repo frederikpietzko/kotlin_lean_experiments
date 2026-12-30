@@ -23,6 +23,7 @@ dependencies {
     runtimeOnly(project(":korrekt-lean:korrekt-lean-checker"))
     testImplementation(project(":korrekt-lean"))
     testImplementation(project(":korrekt-lean:korrekt-lean-translator"))
+    testImplementation(project(":korrekt-lean:korrekt-lean-checker"))
     testImplementation(libs.kotlin.compiler)
     testImplementation(libs.junit)
     testRuntimeOnly(libs.junit.launcher)
