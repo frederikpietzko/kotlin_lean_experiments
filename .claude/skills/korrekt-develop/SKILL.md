@@ -9,26 +9,37 @@ description: How to work on korrekt itself - the compiler plugin, the Lean runti
 
 ## Map
 
-In `korrekt-gradle/tooling/`. The way of a core through the plugin:
+In `korrekt-gradle/tooling/`. The compiler plugin is a pipeline of stages, and each part is a Gradle project of its own. **The list of stages and steps is `korrekt-compiler-plugin/…/plugin/Standard.kt`: read it first.** The way of a core through it, with sources in `<module>/src/main/kotlin/korrekt/…`:
 
-| Step | File in `korrekt-compiler-plugin/src/main/kotlin/korrekt/plugin/` |
-|---|---|
-| Options, entry point, errors, deleting proved contracts from the code | `Plugin.kt` |
-| Finding `@Borrow` and `@Exclusive` in front of expressions, in the frontend | `Markers.kt` |
-| `inline` functions and lambdas in place are expanded | `Expander.kt` |
-| Who owns what, and what is changed where | `Ownership.kt` |
-| Which declarations there are, in which order, types, what a proof may use | `Translation.kt` |
-| Names, types, classes, equality; `fail` | `Translate.kt` |
-| **One function**: statements, expressions, contracts, and the text of its proof | `Functions.kt` |
-| Writing the Lean files, counterexamples, turning Lean's errors into Kotlin's | `Verifier.kt` |
-| Starting Lean, time limit, the independent check | `Lean.kt` |
-| Code around the core: objects without a lock; `@Portable` | `Outside.kt`, `Portable.kt`, `Facts.kt` |
+| Stage: steps | What happens | Module and file |
+|---|---|---|
+| | Options, entry point, messages to the compiler | `korrekt-compiler-plugin`: `Plugin.kt` |
+| | Finding `@Borrow` and `@Exclusive` in front of expressions, in the compiler's frontend | `korrekt-frontend`: `Markers.kt` |
+| `select`: core | Which files are verified. The declarations of a core, plain data or not, what mentions what; `fail` | `korrekt-frontend`: `Steps.kt`, `Core.kt` |
+| `subset`: structure, lean declarations | What a core may consist of | `korrekt-subset`: `Checks.kt` |
+| `lower`: lambdas | `inline` functions and lambdas in place are expanded | `korrekt-frontend`: `Expander.kt` |
+| `types`: lean types | Names, types, classes, equality in Lean | `korrekt-lean-translator`: `LeanModel.kt`, `Names.kt` |
+| `ownership`: ownership, boundary, init cycles | Who owns what, and what is changed where | `korrekt-ownership`: `FlowChecker.kt`; its words (`Place`, `Flow`, `Effects`) in `korrekt-frontend`: `Ownership.kt` |
+| `plan`: plan | In which order definitions come, what a proof may use | `korrekt-frontend`: `Program.kt` |
+| `translate`: lean translation | **One function**: statements, expressions, contracts, and the text of its proof. Then the whole `Gen.lean` | `korrekt-lean-translator`: `Functions.kt`, `LeanTranslator.kt` |
+| `restore`, `threads`: portable, outside | Code around the core: objects without a lock; `@Portable` | `korrekt-threads`: `Outside.kt`, `Portable.kt`; `korrekt-frontend`: `Facts.kt` |
+| `prove`: lean proof | Writing the Lean files, counterexamples, turning Lean's errors into Kotlin's. Starting Lean, time limit, the independent check | `korrekt-lean-checker`: `LeanChecker.kt`, `LeanToolchain.kt` |
+| `report`, `code` | Deleting proved contracts from the code, `BrokenPromise`, notes for other modules | `korrekt-compiler-plugin`: `Finish.kt` |
 
-- `src/main/resources/korrekt/lean/Korrekt/Rt.lean`: the model (numbers, errors, loops), then the tactics `kt_…`. `kt_compute` is the heart of the automation.
+- `korrekt-pipeline`: stages, steps, keys, messages, and the interfaces `Problem`, `Checker`, `Check`, `Extension`. Plain Kotlin without the compiler, like `korrekt-lean` and `korrekt-lean-checker`. The interface `Translator` is in `korrekt-frontend`.
+- `korrekt-lean/src/main/resources/korrekt/lean/Korrekt/Rt.lean`: the model (numbers, errors, loops), then the tactics `kt_…`. `kt_compute` is the heart of the automation. `korrekt-lean` also has what translator and checker agree on: `LeanProblem`, `LEAN_VERSION`.
 - `korrekt-api`: contract functions, markers, `Guarded`, `parallel`, for JVM and native. `korrekt-gradle-plugin`: options and dependencies.
 - Generated per module: `Gen.lean` (the program), `Auto.lean` (proofs), `Check.lean`. **When something is strange, read `Gen.lean` first.**
 
 The model: a computation is `Kt.K α`, with a value, an error (`overflow`, `divByZero`, `nullPointer`, `thrown`) or no end. Objects are values without identity. That is only right because the ownership check allows one owner.
+
+## The pipeline
+
+- A step gets what earlier stages left under a `Key` (`run[CORE]`), and says so in `needs` and `provides`. The pipeline refuses a list that does not fit before anything runs. `REPORTS` stands for "somebody decided the claims": the steps `report` and `erase contracts` need it, so a list without a proof cannot pass for one with it.
+- A stage is a gate: after one with an error, nothing runs. The steps of one stage all run, in the order of the list, so one build shows all there is to fix. **The order decides which mistake is reported first**, and the test `the standard pipeline` shows it. Moving a check to another stage changes what users see.
+- A step that reads the compiler's tree of the program is never `concurrent`: the tree creates parts of itself on demand, and nothing in it is made for several threads. Only steps with text, files and processes run at the same time, like checkers.
+- A new translator, checker, check or extension needs no change here: the README says how (`Trying another prover`), and `Fakes.kt` in the tests of the compiler plugin has one of each. Everything that reads code keeps the first rule: `fail` inside of `run.guard`.
+- `trace=FILE` as an option writes which step took how long. `set=KEY=VALUE` reaches a part as `run.settings["KEY"]`.
 
 ## The fast loop
 
@@ -43,7 +54,7 @@ python3 $L marks parallel2                            # one folder of test data 
 cd korrekt-gradle && mise exec -- ./gradlew -p tooling :korrekt-compiler-plugin:test --tests '*null checks*'
 ```
 
-It rebuilds the plugin when the sources changed (by content) and works with a copy of the jar, so long runs are safe while you edit.
+It rebuilds the plugin when the sources changed (by content) and works with copies of its jars, so long runs are safe while you edit. It gives the compiler the same jars as Gradle does: the list is written by the task `:korrekt-compiler-plugin:pluginClasspath`.
 
 For each change:
 1. Write the program that shows the problem, and see it fail.
@@ -56,14 +67,14 @@ Full run, before you say that something is done:
 
 ```sh
 cd korrekt-gradle
-mise exec -- ./gradlew -p tooling check               # 3 minutes
+mise exec -- ./gradlew -p tooling check               # 3.5 minutes
 mise exec -- ./gradlew --rerun-tasks --no-build-cache -Pkorrekt.reuse=false korrektVerify test jvmTest   # all samples from scratch, 2 minutes
 mise run check                                        # as a user would do it, with the iOS framework
 ```
 
 ## Tests
 
-In `korrekt-compiler-plugin/src/test/`. A folder in `data/` is one compilation, `PluginTest.kt` says what is expected:
+The pipeline has tests of its own in `korrekt-pipeline/src/test` (order, gates, concurrent steps), and `ExchangeTest.kt` puts other translators, checkers and checks into the plugin. Everything else is in `korrekt-compiler-plugin/src/test/`. A folder in `data/` is one compilation, `PluginTest.kt` says what is expected:
 
 - `accepted("x")`; `rejected("x", "text of an error", unproved = setOf("f"))`, exactly these functions; `rejectedLines("x")`, exactly the lines with `// ! text`.
 - `diff…/Objects.kt`: random programs that behave the same on the JVM and in Lean. The generators are in the skill `korrekt-attack`.
@@ -89,7 +100,8 @@ python3 $L steps order-book match vc18                        # which step of kt
 
 **Generated Lean**
 - **Layout means something.** One column too far to the left, and a line belongs to another case of a `match`: that was the worst mistake so far. Build nested code with `out.child()`, and never cut or join lines as text.
-- Names: everything goes through `lid`/`gid` and the reserved names. A new name that the generator writes has to be reserved in `Translate.kt`.
+- Names: everything goes through `lid`/`gid` and the reserved names. A new name that the generator writes has to be reserved in `Names.kt`.
+- **The same code has to give the same Lean every time**, otherwise targets do not share results, and a proof can pass in one build and fail in the next. A `HashMap` or `HashSet` with parts of the compiler's tree as keys has no order of its own: it follows numbers that the JVM hands out. Never let its order reach the output; use a `LinkedHashMap`, or sort. To see if it does, compile twice with `-XX:+UnlockExperimentalVMOptions -XX:hashCode=2` and without, and compare `Gen.lean`. This is how the order of the `…_before` lines of a loop was found to depend on such numbers (`rootNames` in `Functions.kt`, seen with `difflambdas`). **That one is still open**: closing it changes generated Lean, so ask first, and prove all samples afterwards.
 - Facts that are remembered about a variable (`checked`, `held` in `Functions.kt`) have to go when the variable, its owner or a part of it changes, also in only one branch.
 
 **Lean**
@@ -103,6 +115,7 @@ python3 $L steps order-book match vc18                        # which step of kt
 - The plugin sees the IR, where `if`, `when`, `?.` and `?:` are blocks with temporary variables. `dump=FILE` as an option writes it.
 - The IR differs between a core in the same module and one in another module (class files). Test both.
 - Only Kotlin 2.5.0. The compiler interfaces change with every version.
+- The compiler cuts the value of a plugin option at each comma: `checker=lean,count` arrives as garbage, on the command line and from Gradle. The tests do not see that, because they hand the options over as a list. So a list is an option that may occur several times (`package`, `translator`, `checker`), and no value has a comma.
 
 **Shell**
 - macOS has no `timeout`: `perl -e 'alarm 60; exec @ARGV' COMMAND`.

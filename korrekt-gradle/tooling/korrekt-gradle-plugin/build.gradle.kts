@@ -15,7 +15,29 @@ kotlin.compilerOptions {
 }
 java { targetCompatibility = JavaVersion.VERSION_17; withSourcesJar() }
 
+// What the tests publish and use, as inputs: when one of these jars changes, the tests run again.
+val compilerPlugin = configurations.dependencyScope("compilerPlugin")
+val compilerPluginClasspath = configurations.resolvable("compilerPluginClasspath") {
+    extendsFrom(compilerPlugin.get())
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+    }
+}
+val api = configurations.dependencyScope("api_")
+val apiClasspath = configurations.resolvable("apiClasspath") {
+    extendsFrom(api.get())
+    isTransitive = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.attribute, org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.jvm)
+    }
+}
+
 dependencies {
+    compilerPlugin(project(":korrekt-compiler-plugin"))
+    api(project(":korrekt-api"))
     compileOnly(libs.kotlin.gradle.plugin)
     testImplementation(libs.junit)
     testRuntimeOnly(libs.junit.launcher)
@@ -39,11 +61,11 @@ sourceSets.main { resources.srcDir(files(layout.buildDirectory.dir("generated/ve
 
 tasks.test {
     useJUnitPlatform()
-    // The tests are ordinary builds that use the published artifacts.
-    dependsOn(":korrekt-api:publishAllPublicationsToLocalRepository", ":korrekt-compiler-plugin:publishAllPublicationsToLocalRepository", "publishAllPublicationsToLocalRepository")
+    // The tests are ordinary builds that use the published artifacts: the API, this plugin, and the compiler plugin with all its parts.
+    dependsOn(rootProject.subprojects.map { "${it.path}:publishAllPublicationsToLocalRepository" })
     val repo = rootProject.layout.buildDirectory.dir("repo")
     val catalog = rootProject.file("../gradle/libs.versions.toml")
-    inputs.files(tasks.jar, project(":korrekt-compiler-plugin").tasks.named("jar"), project(":korrekt-api").tasks.named("jvmJar"), catalog)
+    inputs.files(tasks.jar, compilerPluginClasspath, apiClasspath, catalog)
     inputs.property("lean", providers.environmentVariable("LEAN_HOME").orElse(""))
     systemProperty("korrekt.repo", repo.get().asFile.path)
     systemProperty("korrekt.version", project.version)

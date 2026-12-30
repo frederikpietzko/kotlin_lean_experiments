@@ -19,10 +19,11 @@ Expect to find something. The worst mistake so far was in the tool from the firs
 | Part | Can it prove something false? |
 |---|---|
 | Prover tactics (`Rt.lean`, the `kt_…` part), hand-written proofs | **No.** Lean's kernel checks the result independently. Don't spend time here |
-| **Translation** (`Functions.kt`, `Translate.kt`, `Translation.kt`, `Expander.kt`) and the model in the first part of `Rt.lean` | **Yes.** If it misreads Kotlin, the proof is about another program |
-| **Ownership check** (`Ownership.kt`) | **Yes.** Lean's objects are values. A second reference that is not noticed makes them wrong |
-| **Thread checks** (`Outside.kt`, `Portable.kt`, `Facts.kt`), `Guarded`, `parallel` (`korrekt-api`) | Yes, for programs with several threads |
-| Removing contracts from the bytecode (`Plugin.kt`) | Yes, if it removes or changes other code |
+| **Translation** (`korrekt-lean-translator`: `Functions.kt`, `LeanModel.kt`, `LeanTranslator.kt`; `korrekt-frontend`: `Core.kt`, `Program.kt`, `Expander.kt`; `korrekt-subset`) and the model in the first part of `Rt.lean` | **Yes.** If it misreads Kotlin, the proof is about another program |
+| **Ownership check** (`korrekt-ownership`: `FlowChecker.kt`; `korrekt-frontend`: `Ownership.kt`) | **Yes.** Lean's objects are values. A second reference that is not noticed makes them wrong |
+| **Thread checks** (`korrekt-threads`: `Outside.kt`, `Portable.kt`; `korrekt-frontend`: `Facts.kt`), `Guarded`, `parallel` (`korrekt-api`) | Yes, for programs with several threads |
+| **The pipeline** (`korrekt-pipeline`, and `Standard.kt` in `korrekt-compiler-plugin`) and what the Lean checker does with Lean's answer (`korrekt-lean-checker`) | **Yes.** A check that does not run, a stage that goes on after an error, or a "no" that gets lost lets unproved code compile |
+| Removing contracts from the bytecode (`Finish.kt` in `korrekt-compiler-plugin`) | Yes, if it removes or changes other code |
 | Contracts of a core | Not a mistake of the tool, but the most common reason why "proved" code is wrong. See `korrekt-use`, "Do the contracts say enough?" |
 
 "What you have to trust" in `korrekt-gradle/tooling/README.md` lists what has been tried and found. Read it first, so you attack something new.
@@ -107,7 +108,7 @@ Removing rules cannot show that a rule is **missing**. Only an attacker finds th
 
 ## Method 5: break the plugin
 
-`sabotage` applies each change to a copy of the plugin and runs the tests you name. `NOT NOTICED` means that a test is missing or that the rule is superfluous. Do it for every new rule. Name tests narrowly, all of them take minutes per change.
+`sabotage` applies each change to a copy of the plugin and runs the tests you name, those of the compiler plugin or of another part (`--task :korrekt-pipeline:test`). `NOT NOTICED` means that a test is missing or that the rule is superfluous. Do it for every new rule. Name tests narrowly, all of them take minutes per change.
 
 ## Known and accepted
 

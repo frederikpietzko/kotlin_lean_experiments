@@ -1,20 +1,8 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
+// The entry point for the compiler, and the standard pipeline. This is the artifact that a build names; the other parts come with it.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     `maven-publish`
 }
-
-// The compiler's own API is unstable: this plugin works with exactly the Kotlin version in libs.versions.toml.
-kotlin.compilerOptions {
-    jvmTarget = JvmTarget.JVM_17
-    optIn.addAll(
-        "org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi",
-        "org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI",
-        "org.jetbrains.kotlin.config.MessageCollectorAccess",
-    )
-}
-java { targetCompatibility = JavaVersion.VERSION_17; withSourcesJar() }
 
 val contracts = configurations.dependencyScope("contracts")
 val contractsClasspath = configurations.resolvable("contractsClasspath") {
@@ -26,7 +14,15 @@ val contractsClasspath = configurations.resolvable("contractsClasspath") {
 }
 
 dependencies {
-    compileOnly(libs.kotlin.compiler)
+    api(project(":korrekt-frontend"))
+    implementation(project(":korrekt-subset"))
+    implementation(project(":korrekt-ownership"))
+    implementation(project(":korrekt-threads"))
+    // Found by name when the plugin runs, like every other translator and checker.
+    runtimeOnly(project(":korrekt-lean-translator"))
+    runtimeOnly(project(":korrekt-lean-checker"))
+    testImplementation(project(":korrekt-lean"))
+    testImplementation(project(":korrekt-lean-translator"))
     testImplementation(libs.kotlin.compiler)
     testImplementation(libs.junit)
     testRuntimeOnly(libs.junit.launcher)
@@ -40,15 +36,22 @@ tasks.test {
     systemProperty("junit.jupiter.execution.parallel.mode.default", "concurrent")
     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
     systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", 4)
-    val jar = tasks.jar.flatMap { it.archiveFile }
+    // The plugin as a build gets it: its own jar, and those of all its parts.
+    val jars = files(tasks.jar, configurations.runtimeClasspath)
     val api = contractsClasspath.map { it.incoming.files }
     val data = layout.projectDirectory.dir("src/test/data")
-    inputs.file(jar); inputs.files(api); inputs.dir(data)
+    inputs.files(jars); inputs.files(api); inputs.dir(data)
     inputs.property("lean", providers.environmentVariable("LEAN_HOME").orElse(""))
     val work = layout.buildDirectory.dir("proofs")
     jvmArgumentProviders += CommandLineArgumentProvider {
-        listOf("-Dkorrekt.jar=${jar.get()}", "-Dkorrekt.api=${api.get().asPath}", "-Dkorrekt.data=$data", "-Dkorrekt.work=${work.get()}")
+        listOf("-Dkorrekt.jar=${jars.asPath}", "-Dkorrekt.api=${api.get().asPath}", "-Dkorrekt.data=$data", "-Dkorrekt.work=${work.get()}")
     }
 }
 
-publishing.publications.register<MavenPublication>("maven") { from(components["java"]) }
+// For tools that start the compiler themselves, like lab.py: the jars of the plugin, one in each line.
+tasks.register("pluginClasspath") {
+    val jars = files(tasks.jar, configurations.runtimeClasspath)
+    val list = layout.buildDirectory.file("plugin-classpath.txt")
+    inputs.files(jars); outputs.file(list)
+    doLast { list.get().asFile.writeText(jars.files.joinToString("") { "$it\n" }) }
+}

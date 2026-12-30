@@ -1,0 +1,4 @@
+korrekt.plugin.NamesChecker
+korrekt.plugin.CountingChecker
+korrekt.plugin.NoChecker
+korrekt.plugin.SilentChecker

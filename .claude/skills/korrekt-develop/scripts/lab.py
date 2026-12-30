@@ -7,7 +7,7 @@
   lab.py compare FILE                                          run every `fun f(x: Int, y: Int): Int` of FILE on the JVM and in Lean
   lab.py fuzz GENERATOR [--seeds 1-5] [--count 300] [--rust]   the same with random programs (objects, lambdas, returns, functions, parallel, nulls)
   lab.py mutate TARGET CHANGES [-j JOBS]                       apply each change to a core and see what is still proved
-  lab.py sabotage CHANGES --tests PATTERN ...                  apply each change to the plugin and see if its tests notice
+  lab.py sabotage CHANGES --tests PATTERN ... [--task TASK]    apply each change to the plugin and see if its tests notice
   lab.py times NAME                                            how long the proof of every function takes
   lab.py goals NAME FUNCTION                                   what every goal of one proof costs
   lab.py steps NAME FUNCTION GOAL                              what every step costs for one goal (such as vc12)
@@ -15,7 +15,7 @@
 
 KEY=VALUE are options of the compiler plugin, for example verify=false, timeout=20, boundary=open.
 Results are in korrekt-gradle/build/lab/out/NAME: classes/ and lean/ (Gen.lean is the model, Auto.lean has the proofs).
-The plugin is rebuilt when its sources changed, and every run uses its own copy of the jar, so editing the plugin meanwhile is safe.
+The plugin is rebuilt when its sources changed, and every run uses its own copies of the jars, so editing the plugin meanwhile is safe.
 """
 import argparse, functools, hashlib, importlib, os, re, shutil, subprocess, sys, time, zipfile
 from collections import Counter
@@ -26,7 +26,8 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'korrekt-gradle'
 GRADLE = ROOT / 'korrekt-gradle'
 LAB = GRADLE / 'build/lab'
 GENERATORS = ROOT / '.claude/skills/korrekt-attack/scripts/generators'
-PLUGIN = 'korrekt-compiler-plugin/src/main'
+TOOLING = GRADLE / 'tooling'
+LEAN = 'korrekt-lean/src/main'  # the runtime Rt.lean and the Lean version, shared by the translator and the checker
 NUMBERS = [-7, -2, 0, 1, 2, 3, 4, 5, 6, 9, 12, 18]
 
 
@@ -51,9 +52,13 @@ def gradle(*args, tree=GRADLE):
     env = {**os.environ, 'JAVA_HOME': str(home('java', 'JAVA_HOME', 'java')), 'LEAN_HOME': str(lean_home())}
     return run([tree / 'gradlew', '-q', '-p', tree / 'tooling', *args], cwd=tree, env=env)
 
+def modules(tooling=TOOLING):
+    """The modules that the compiler plugin consists of: every one with code, but the API and the Gradle plugin."""
+    return sorted(d.name for d in tooling.iterdir() if (d / 'src/main/kotlin').is_dir() and d.name not in ('korrekt-api', 'korrekt-gradle-plugin'))
+
 def build(tree=GRADLE):
-    """Builds the plugin and the API of [tree]. Returns the first compiler errors, or nothing."""
-    r = gradle(':korrekt-compiler-plugin:jar', ':korrekt-api:jvmJar', tree=tree)
+    """Builds the plugin with all its parts, and the API of [tree]. Returns the first compiler errors, or nothing."""
+    r = gradle(':korrekt-compiler-plugin:pluginClasspath', ':korrekt-api:jvmJar', tree=tree)
     if r.returncode == 0: return []
     lines = (r.stdout + r.stderr).splitlines()
     return [l for l in lines if l.startswith('e:')][:8] or lines[:15]
@@ -65,28 +70,33 @@ def digest(files):
 
 @functools.cache
 def tools():
-    """(plugin jar, API jar, class path of the Kotlin compiler, standard library)"""
-    tooling = GRADLE / 'tooling'
-    def jars(): return [next(iter(sorted((tooling / m / 'build/libs').glob(p))), None) for m, p in
-                        (('korrekt-compiler-plugin', 'korrekt-compiler-plugin-[0-9]*[0-9].jar'), ('korrekt-api', 'korrekt-api-jvm-[0-9]*[0-9].jar'))]
+    """(jars of the plugin: its own and those of its parts, API jar, class path of the Kotlin compiler, standard library)"""
+    tooling = TOOLING
+    def jars():
+        """The API jar is the last one. The plugin's jars are those that Gradle would give to the compiler, written down by the task pluginClasspath."""
+        listed = tooling / 'korrekt-compiler-plugin/build/plugin-classpath.txt'
+        plugin = [Path(l) for l in listed.read_text().splitlines() if l.startswith(str(tooling) + '/')] if listed.exists() else [None]
+        return [*plugin, next(iter(sorted((tooling / 'korrekt-api/build/libs').glob('korrekt-api-jvm-[0-9]*[0-9].jar'))), None)]
     # Dates are not enough: a restored file can be older than the jar. Results with an old plugin would be worthless, and nobody would notice.
-    sources = [f for s in ('korrekt-compiler-plugin/src/main', 'korrekt-api/src') for f in (tooling / s).rglob('*') if f.is_file()] + list(tooling.glob('**/build.gradle.kts'))
+    sources = [f for s in (*[m + '/src/main' for m in modules()], 'korrekt-api/src') for f in (tooling / s).rglob('*') if f.is_file()] + list(tooling.glob('**/*.gradle.kts'))
     assert len(sources) > 10; note = LAB / 'built.txt'; found = jars()
     def state(): return digest(sources) + ' ' + digest(found)
-    if not all(found) or not note.exists() or note.read_text() != state():
+    if not all(f and f.exists() for f in found) or not note.exists() or note.read_text() != state():
         print('building the plugin', file=sys.stderr); problems = build()
         if problems: stop('the plugin does not compile:\n' + '\n'.join(problems))
         found = jars(); LAB.mkdir(parents=True, exist_ok=True); note.write_text(state())
     cp = LAB / 'compiler-classpath.txt'; versions = GRADLE / 'gradle/libs.versions.toml'
     if not cp.exists() or cp.stat().st_mtime < versions.stat().st_mtime:
         LAB.mkdir(parents=True, exist_ok=True); script = LAB / 'classpath.init.gradle.kts'
+        # Only what comes from outside: the plugin's own parts go to -Xplugin as copies, and must not be found on the class path of the compiler first.
         script.write_text('allprojects { afterEvaluate { if (path == ":korrekt-compiler-plugin") tasks.register("labClasspath") {\n'
-                          '    val files = configurations["testRuntimeClasspath"].incoming.files; doLast { println("CP=" + files.asPath) } } } }\n')
+                          '    val files = configurations["testRuntimeClasspath"].incoming.artifactView { componentFilter { it !is org.gradle.api.artifacts.component.ProjectComponentIdentifier } }.files\n'
+                          '    doLast { println("CP=" + files.asPath) } } } }\n')
         r = gradle('-I', script, '--no-configuration-cache', ':korrekt-compiler-plugin:labClasspath'); m = re.search(r'^CP=(.*)$', r.stdout, re.M)
         if not m: stop('cannot find the Kotlin compiler:\n' + (r.stdout + r.stderr)[:1500])
         cp.write_text(m.group(1))
     path = cp.read_text(); std = next(x for x in path.split(':') if re.search(r'/kotlin-stdlib-\d[\d.]*\.jar$', x))
-    return (*[frozen(j) for j in found], path, std)
+    return [frozen(j) for j in found[:-1]], frozen(found[-1]), path, std
 
 def frozen(jar):
     """A copy that nobody rebuilds while it is in use."""
@@ -96,8 +106,9 @@ def frozen(jar):
 
 @functools.cache
 def runtime():
-    """The compiled Lean runtime that belongs to the plugin jar. The plugin computes the same name (Lean.kt, `runtime`)."""
-    text = zipfile.ZipFile(tools()[0]).read('korrekt/lean/Korrekt/Rt.lean'); version = re.search(r'LEAN_VERSION = "(.*?)"', (GRADLE / 'tooling' / PLUGIN / 'kotlin/korrekt/plugin/Lean.kt').read_text()).group(1).encode()
+    """The compiled Lean runtime that belongs to the plugin's jars. The Lean checker computes the same name (LeanToolchain.kt, `runtime`)."""
+    rt = 'korrekt/lean/Korrekt/Rt.lean'; text = next(z.read(rt) for z in map(zipfile.ZipFile, tools()[0]) if rt in z.namelist())
+    version = re.search(r'LEAN_VERSION = "(.*?)"', (TOOLING / LEAN / 'kotlin/korrekt/lean/Lean.kt').read_text()).group(1).encode()
     h = hashlib.sha256()
     for part in (text, version): h.update(b'%d:' % len(part) + part)
     folder = LAB / 'cache' / f'runtime-{h.hexdigest()[:16]}'
@@ -113,12 +124,14 @@ def out_of(name): return LAB / 'out' / name
 
 def compile_kotlin(sources, name, options=(), package=None, classpath=(), plugin=True):
     """Compiles with the plugin and returns what the compiler says. The options are those of the plugin."""
-    jar, api, cp, std = tools(); out = out_of(name); shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
-    given = {'lean': lean_home(), 'work': out / 'lean', 'cache': LAB / 'cache', 'reuse': 'false', 'report': out / 'report.txt', **dict(o.split('=', 1) for o in options)}
-    if package: given['package'] = package
+    jars, api, cp, std = tools(); out = out_of(name); shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
+    asked = [tuple(o.split('=', 1)) for o in options if not (package and o.startswith('package='))] + ([('package', package)] if package else [])
+    usual = {'lean': lean_home(), 'work': out / 'lean', 'cache': LAB / 'cache', 'reuse': 'false', 'report': out / 'report.txt'}
+    # A list is the same option several times (checker=lean checker=count): the compiler cuts the value of an option at each comma.
+    given = [(k, v) for k, v in usual.items() if k not in dict(asked)] + asked
     cmd = [java(), '-cp', cp, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-cp', ':'.join(map(str, [api, std, *classpath])), '-d', out / 'classes']
     if 'check=users' in options: cmd.append('-opt-in=korrekt.MutableCore')  # the Gradle plugin does the same
-    if plugin: cmd += [f'-Xplugin={jar}'] + [x for k, v in given.items() for x in ('-P', f'plugin:dev.korrekt:{k}={v}')]
+    if plugin: cmd += [f'-Xplugin={j}' for j in jars] + [x for k, v in given for x in ('-P', f'plugin:dev.korrekt:{k}={v}')]
     else: cmd.append('-nowarn')
     r = run(cmd + list(sources)); return '\n'.join(l for l in (r.stdout + r.stderr).splitlines() if not l.startswith('WARNING'))
 
@@ -286,10 +299,10 @@ def sabotage(a):
     for f in ('gradlew', 'gradle.properties', 'settings.gradle.kts', 'mise.toml'):
         if (GRADLE / f).exists(): shutil.copy(GRADLE / f, copy / f)
     shutil.copytree(GRADLE / 'gradle', copy / 'gradle', dirs_exist_ok=True); shutil.copytree(GRADLE / 'tooling', copy / 'tooling', ignore=shutil.ignore_patterns('build', '.gradle', '.kotlin'))
-    files = [f for m in ('korrekt-compiler-plugin', 'korrekt-api') for f in (copy / 'tooling' / m / 'src').rglob('*') if f.suffix in ('.kt', '.lean') and '/test/' not in str(f) and 'Test/' not in str(f)]
-    reports = copy / 'tooling/korrekt-compiler-plugin/build/test-results/test'
+    files = [f for m in (*modules(copy / 'tooling'), 'korrekt-api') for f in (copy / 'tooling' / m / 'src').rglob('*') if f.suffix in ('.kt', '.lean') and '/test/' not in str(f) and 'Test/' not in str(f)]
+    reports = copy / 'tooling' / a.task.split(':')[1] / 'build/test-results/test'  # the tests of another part: --task :korrekt-pipeline:test
     def test():
-        shutil.rmtree(reports, ignore_errors=True); r = gradle(':korrekt-compiler-plugin:test', *[x for t in a.tests for x in ('--tests', t)], tree=copy); text = ''.join(f.read_text() for f in reports.glob('*.xml'))
+        shutil.rmtree(reports, ignore_errors=True); r = gradle(a.task, *[x for t in a.tests for x in ('--tests', t)], tree=copy); text = ''.join(f.read_text() for f in reports.glob('*.xml'))
         return r, re.findall(r'<testcase name="([^"]*)"[^>]*>\s*<failure', text), text.count('<testcase')
     r, bad, n = test()
     if r.returncode or not n: stop(f'these tests fail without any change, or there are none: {bad} {(r.stdout + r.stderr)[:800]}')
@@ -354,7 +367,7 @@ set_option maxHeartbeats 0 in
 
 def steps(a):
     """Uses a copy of the macro kt_compute in which every line has a clock. It relies on how the macro is laid out in Rt.lean."""
-    rt = (GRADLE / 'tooling' / PLUGIN / 'resources/korrekt/lean/Korrekt/Rt.lean').read_text(); i = rt.index('macro "kt_compute"'); macro = rt[i:rt.index('\n/-! ###', i)].replace('"kt_compute"', '"kt_compute2"')
+    rt = (TOOLING / LEAN / 'resources/korrekt/lean/Korrekt/Rt.lean').read_text(); i = rt.index('macro "kt_compute"'); macro = rt[i:rt.index('\n/-! ###', i)].replace('"kt_compute"', '"kt_compute2"')
     q = macro.index('`(tactic| ('); body = []; n = 0
     for l in macro[q:].split('\n'):
         name = re.sub(r'["\\]', '', l.strip()[:60]); step = re.match(r'^    (all_goals (?!first)|\()', l); choice = re.match(r'^      \| (.*)$', l.replace('| (grind -funext)))', '| (grind -funext)'))
@@ -386,7 +399,7 @@ def main():
     command(compare, arg('file'))
     command(fuzz, arg('generator'), arg('--seeds', default='1'), arg('--count', type=int, default=300), arg('--rust', action='store_true'))
     command(mutate, arg('target'), arg('changes'), options, package, arg('-j', '--jobs', type=int, default=3))
-    command(sabotage, arg('changes'), arg('--tests', nargs='+', required=True))
+    command(sabotage, arg('changes'), arg('--tests', nargs='+', required=True), arg('--task', default=':korrekt-compiler-plugin:test'))
     command(times, arg('name'), arg('--limit', type=int, default=120))
     command(goals, arg('name'), arg('function'), arg('--limit', type=int, default=400_000))
     command(steps, arg('name'), arg('function'), arg('goal'))

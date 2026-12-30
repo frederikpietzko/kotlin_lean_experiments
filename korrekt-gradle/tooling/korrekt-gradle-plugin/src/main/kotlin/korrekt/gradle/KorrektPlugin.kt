@@ -89,6 +89,9 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
         })
         val reuse = project.providers.gradleProperty("korrekt.reuse").orElse("true")
         val timeout = project.providers.gradleProperty("korrekt.timeout").orElse("300")
+        // Who writes the claims and who decides them: other ones than Lean, if their jars are on the class path of the compiler plugin.
+        fun names(property: String) = project.providers.gradleProperty(property).map { all -> all.split(',').map { it.trim() }.filter { it.isNotEmpty() } }.orElse(emptyList())
+        val translators = names("korrekt.translator"); val checkers = names("korrekt.checker")
 
         kotlinCompilation.compileTaskProvider.configure { task ->
             task.inputs.files(proofFiles).withPropertyName("korrektProofs").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -102,8 +105,11 @@ class KorrektPlugin : KotlinCompilerPluginSupportPlugin {
         return project.provider {
             val core = korrekt.core.get(); val lean = if (core) korrekt.leanHome.orNull?.asFile else null
             if (!core && korrekt.packages.get().isNotEmpty()) throw GradleException("korrekt: 'packages' are the ones to verify, but 'core = false' says that there are none")
-            if (core && lean == null && korrekt.verify.get()) throw GradleException(MISSING_LEAN)
-            korrekt.packages.get().map { SubpluginOption("package", it) } + listOf(
+            // Lean is one checker among others. Without a choice it is the one that decides, so it has to be there.
+            val byLean = checkers.get().ifEmpty { translators.get() }.let { it.isEmpty() || "lean" in it }
+            if (core && lean == null && korrekt.verify.get() && byLean) throw GradleException(MISSING_LEAN)
+            // The compiler cuts the value of an option at each comma, so each name is an option of its own.
+            korrekt.packages.get().map { SubpluginOption("package", it) } + translators.get().map { SubpluginOption("translator", it) } + checkers.get().map { SubpluginOption("checker", it) } + listOf(
                 SubpluginOption("check", if (core) "core" else "users"),
                 SubpluginOption("boundary", if (korrekt.totalBoundary.get()) "total" else "open"),
                 SubpluginOption("verify", korrekt.verify.get().toString()),

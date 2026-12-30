@@ -26,7 +26,7 @@ Without mise: install Java 21 or newer and Lean 4.37.1 (for example with elan), 
 
 | Module | What it shows |
 |---|---|
-| [`tooling`](tooling/README.md) | Gradle plugin, compiler plugin and contract API. **How to use it in your own build, the Kotlin subset, and what you have to trust.** |
+| [`tooling`](tooling/README.md) | Gradle plugin, compiler plugin and contract API. **How to use it in your own build, the Kotlin subset, and what you have to trust.** Also how the compiler plugin is built: a pipeline in which the translator and the checker can be exchanged |
 | [`samples/getting-started`](samples/getting-started/README.md) | Order life cycle. One module, of which one package is verified |
 | [`samples/spring-boot`](samples/spring-boot/README.md) | Bank transfers over REST, with a database and transactions |
 | [`samples/ktor`](samples/ktor/README.md) | Rate limiter as a Ktor plugin. Contains the only hand-written proof |
@@ -148,3 +148,4 @@ The same AI assistant wrote the tool, the samples and this text. The samples wer
 - Tested on macOS with Apple Silicon only. The API is also built for Linux and Windows, but nothing was run there.
 - The iOS app was compiled and linked for the simulator, but never started, because no simulator runtime is installed on this machine.
 - The plugin is not published anywhere. `mise run publish` writes a local Maven repository to `tooling/build/repo`.
+- Lean is the only prover that was tried. The translator and the checker can be exchanged ([how](tooling/README.md#trying-another-prover)), but nobody has written a second one. So it is not known how well the part that all translators share fits Rocq, Viper or an SMT solver.

@@ -178,6 +178,41 @@ class KorrektPluginTest {
         gradle(compile).buildAndFail().shows("Main.kt:8:", "this code may run later or in another thread, so it cannot use 'c'")
     }
 
+    /** The parts of the compiler plugin can be exchanged. How they are written is in the tests of the compiler plugin; here is how a build gets them. */
+    @Test fun `takes translators and checkers from the class path of the compiler plugin`() {
+        gradle("compileKotlin", "-Pkorrekt.translator=viper").buildAndFail().shows("there is no translator 'viper'; on the class path of the plugin are: lean")
+        gradle("compileKotlin", "-Pkorrekt.checker=count").buildAndFail().shows("there is no checker 'count'; on the class path of the plugin are: lean")
+
+        file("settings.gradle.kts", File(dir, "settings.gradle.kts").readText() + "\ninclude(\"second\")")
+        file("second/build.gradle.kts", """
+            plugins { kotlin("jvm") }
+            dependencies { compileOnly("dev.korrekt:korrekt-pipeline:${System.getProperty("korrekt.version")}") }
+        """)
+        file("second/src/main/kotlin/second/Count.kt", """
+            package second
+            import korrekt.pipeline.*
+            import java.io.File
+
+            /** A second opinion about Lean problems, which only counts the claims. */
+            class Count : Checker {
+                override val name = "count"
+                override val format = "lean"
+                override fun check(problem: Problem, work: File, run: Run) = Verdict(true, problem.claims.toString() + " claims counted")
+            }
+        """)
+        file("second/src/main/resources/META-INF/services/korrekt.pipeline.Checker", "second.Count")
+        val trace = File(dir, "build/trace.txt")
+        buildScript("jvm", more = """
+            dependencies { kotlinCompilerPluginClasspath(project(":second")) }
+            kotlin { compilerOptions { freeCompilerArgs.addAll("-P", "plugin:dev.korrekt:trace=${trace.invariantSeparatorsPath}") } }
+        """)
+        gradle("korrektVerify", "-Pkorrekt.checker=lean,count").build().shows("korrekt, jvm: 2 functions proved (2 automatically, 0 by hand)", "2 claims counted")
+        // Both checkers ran, at the same time.
+        assertEquals(listOf("prove/lean proof, concurrent", "prove/count proof, concurrent"), trace.readLines().filter { it.startsWith("prove/") }.map { it.replace(Regex(": \\d+ ms"), "") })
+        // Without the checker 'lean', the build needs no Lean.
+        gradle("korrektVerify", "-Pkorrekt.checker=count", "-Pkorrekt.leanHome=$dir").build().shows("korrekt, jvm: 2 claims counted")
+    }
+
     @Test fun `explains a wrong setup`() {
         buildScript("jvm", more = """korrekt { core = false; packages = listOf("demo") }""")
         gradle("compileKotlin").buildAndFail().shows("'packages' are the ones to verify, but 'core = false' says that there are none")

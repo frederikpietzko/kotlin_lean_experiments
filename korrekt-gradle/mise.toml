@@ -19,7 +19,7 @@ description = "Test the compiler plugin and the Gradle plugin, including proofs 
 run = "./gradlew -p tooling check"
 
 [tasks.publish]
-description = "Write API, compiler plugin and Gradle plugin to the local Maven repository tooling/build/repo"
+description = "Write API, compiler plugin with its parts and Gradle plugin to the local Maven repository tooling/build/repo"
 run = "./gradlew -p tooling publish"
 
 [tasks."run:getting-started"]

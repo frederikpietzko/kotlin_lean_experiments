@@ -1,12 +1,12 @@
 # korrekt tooling
 
-Three artifacts, all with version 0.1.0:
+Three artifacts are all that a build sees, all with version 0.1.0:
 
 | Artifact | Task |
 |---|---|
 | `korrekt-gradle-plugin` (id `dev.korrekt`) | Sets everything up. The only one you mention in a build |
 | `korrekt-api` | The contract functions, `Guarded` and `parallel`, for JVM, iOS, macOS, Linux and Windows. Added to your dependencies by the plugin |
-| `korrekt-compiler-plugin` | Translates the core to Lean, runs the proofs, reports errors, removes the contracts from the compiled code |
+| `korrekt-compiler-plugin` | Translates the core to Lean, runs the proofs, reports errors, removes the contracts from the compiled code. It brings eight more artifacts with it, one for each of its parts: [a pipeline whose steps can be exchanged](#how-the-plugin-is-built) |
 
 ## Use it in your build
 
@@ -46,6 +46,7 @@ Every compilation of the module now includes the proofs. `./gradlew korrektVerif
 | `-Pkorrekt.reuse=false` | Proves again instead of trusting earlier results in `.gradle/korrekt` |
 | `-Pkorrekt.timeout=30` | Stops the automatic proofs after 30 seconds instead of five minutes, and says which functions are not finished, with a counterexample if there is one. Useful while you work: a wrong claim often takes much longer than a right one |
 | `-Pkorrekt.leanHome=…` or `LEAN_HOME` | Where Lean is. Otherwise mise, elan and `PATH` are searched |
+| `-Pkorrekt.translator=…`, `-Pkorrekt.checker=…` | Who writes the claims and who decides them, if not Lean: [parts of your own](#trying-another-prover) |
 
 ## Contracts
 
@@ -275,9 +276,11 @@ Each line was tried out. Everything in the right column gives a compile error wi
 **Checked independently:** the statements are fixed before any hand-written Lean runs. At the end, Lean's `comparator` replays all proofs in a fresh kernel, compares the statements, and allows only Lean's three standard axioms. Five test cases try to cheat (`sorry`, own axioms, changed statements, a forged proof term), and all are rejected.
 
 **Has to be right:**
-- **The translation from Kotlin to Lean** (about 2,400 lines of Kotlin and 800 lines of Lean). If it misreads Kotlin, a proof is about different code. Tests compare it with the JVM on about 154,000 calls. The only differences are the 1,021 calls where the JVM wraps around, which the model reports as an overflow on purpose.
-- **The ownership check** (another 700 lines of Kotlin). In Lean, objects are values without an identity. If the check allowed a second reference to something that changes, a false statement could be proved. More on that below.
-- **The checks for several threads** (570 lines of Kotlin), and `Guarded` and `parallel` themselves (240 lines). If they let something through, two threads could use an object at the same time, and the proofs would say nothing about the result.
+- **The translation from Kotlin to Lean**: what every translator builds on (`korrekt-frontend` and `korrekt-subset`, about 1,400 lines of Kotlin), the translator itself (`korrekt-lean-translator`, about 1,500 lines), and the model in Lean (800 lines). If it misreads Kotlin, a proof is about different code. Tests compare it with the JVM on about 154,000 calls. The only differences are the 1,021 calls where the JVM wraps around, which the model reports as an overflow on purpose.
+- **The ownership check** (`korrekt-ownership`, another 600 lines of Kotlin). In Lean, objects are values without an identity. If the check allowed a second reference to something that changes, a false statement could be proved. More on that below.
+- **The checks for several threads** (`korrekt-threads`, 490 lines of Kotlin), and `Guarded` and `parallel` themselves (240 lines). If they let something through, two threads could use an object at the same time, and the proofs would say nothing about the result.
+- **The pipeline and the Lean checker** (`korrekt-pipeline`, `korrekt-compiler-plugin` and `korrekt-lean-checker`, about 1,000 lines of Kotlin). If a check did not run, if the build went on after an error, or if a "no" of Lean got lost on the way, unproved code would compile. So the pipeline stops after the first stage with an error, a checker that says no without a reason counts as an error, and a list of steps in which nobody decides the claims can neither write a report nor take the contracts out of the code. Broken on purpose: 43 conditions of the pipeline and of its list of steps were removed or changed, one at a time. The tests notice 41 of them. The other two cannot be seen from outside: one puts the code back as it was written when a build has failed, and one leaves out warnings that the compiler hides anyway when there are errors.
+- **Everything else on the class path of the compiler plugin.** A translator, checker, check or extension [of your own](#trying-another-prover) is part of the verdict. What is proved with another checker is what that checker says.
 - Lean's kernel, the Kotlin compiler after the plugin, and the machine.
 - **Your contracts.** The tool proves what you wrote, not what you meant.
 
@@ -317,10 +320,102 @@ After that many finds in one day, more are to be expected, above all in the chec
 - Test source sets are not verified.
 - Limits per proof step are counted in work, not in time, so the result does not depend on how busy the machine is. Exception: the automatic proofs of a module are stopped after five minutes (`-Pkorrekt.timeout`). The message then names every function whose proof was not finished.
 
+## How the plugin is built
+
+The compiler plugin is a pipeline: a list of stages, and in each stage a list of steps that do not need each other's results. After a stage in which a step reported an error, the pipeline stops. So the first mistakes of a program are reported first, a translator only sees a core that has passed every check before it, and the compiled code is only changed when everything is proved.
+
+| Stage | Steps | What happens |
+|---|---|---|
+| `select` | `core` | The files to verify are found. A module without them is done here |
+| `subset` | `structure`, `lean declarations` | What a core may consist of, as far as its declarations show it |
+| `lower` | `lambdas` | Lambdas that run in place become plain code, the other ones functions of their own. This happens in a copy of the code |
+| `types` | `lean types` | |
+| `ownership` | `ownership`, `boundary`, `init cycles` | [Who owns each object](#objects-that-change), and what code outside of the core could do. `boundary` only with `totalBoundary` |
+| `plan` | `plan` | The order of the definitions, and which contracts each proof may use |
+| `translate` | `lean translation` | The problem is written: a model of the core, and one claim for each function |
+| `restore` | `original code` | The copy is gone. The compiler and the next stage go on with the code as it was written |
+| `threads` | `portable`, `outside` | [What goes to other threads](#several-threads), in all code of the module. `outside` only with `totalBoundary` |
+| `prove` | `lean proof` | The checker decides the problem. With `verify=false`: `no proof` |
+| `report` | `report` | |
+| `code` | `erase contracts`, `broken promises`, `facts` | What the plugin changes in the compiled code |
+
+A module with `core = false` has only the stages `threads` and `report`.
+
+Each part is a Gradle project and an artifact of its own. Three of them never see the compiler: they are plain Kotlin, and a checker needs nothing else.
+
+| Module | What is in it | Reads the compiler's tree of the program |
+|---|---|---|
+| `korrekt-pipeline` | Stages, steps, messages, settings. The interfaces `Problem`, `Checker`, `Check` and `Extension` | no |
+| `korrekt-frontend` | A core as the compiler sees it. The steps `core`, `lambdas`, `plan` and `original code`. The interface `Translator` | yes |
+| `korrekt-subset` | `structure`, `boundary`, `init cycles` | yes |
+| `korrekt-ownership` | `ownership` | yes |
+| `korrekt-threads` | `portable`, `outside` | yes |
+| `korrekt-lean` | What the next two agree on: the form of a Lean problem, and the runtime `Rt.lean` | no |
+| `korrekt-lean-translator` | `lean declarations`, `lean types`, `lean translation` | yes |
+| `korrekt-lean-checker` | `lean proof`: runs Lean, and turns its answers into errors at the right place in the Kotlin code | no |
+| `korrekt-compiler-plugin` | The options, the list above (`Standard.kt`), and the steps of `code` | yes |
+
+Steps hand their results to each other under keys, such as `CORE`, `PROGRAM` and `PROBLEMS`, and each step says which ones it needs and provides. A list of steps that does not fit together fails before anything runs. Steps that read the compiler's tree of the program run one after the other, in the order of the list, because that tree is not made for several threads. A step that only works with text, files and processes says `concurrent`, and runs at the same time as its neighbours: checkers do. Messages come in the order of the list all the same, so a build says the same thing every time.
+
+### Trying another prover
+
+Four kinds of parts are found on the class path of the compiler plugin, with `java.util.ServiceLoader`. So a jar next to the plugin is enough, and nothing in korrekt has to change.
+
+| Interface | In | Task | Chosen |
+|---|---|---|---|
+| `korrekt.frontend.Translator` | `korrekt-frontend` | Writes a `Problem` about a core: for Lean, Rocq, Viper or an SMT solver | by name, `-Pkorrekt.translator=a,b`. Default: `lean` |
+| `korrekt.pipeline.Checker` | `korrekt-pipeline` | Decides the problems of one `format` | by name, `-Pkorrekt.checker=a,b`. Default: the one that is called like the translator, otherwise the only one for its format |
+| `korrekt.pipeline.Check` | `korrekt-pipeline` | A step of your own, in the stage that it names | always |
+| `korrekt.pipeline.Extension` | `korrekt-pipeline` | Changes the list: replaces or removes steps, adds stages | always |
+
+A second opinion about the Lean problems, as a module `second` of the same build:
+
+```kotlin
+// second/build.gradle.kts
+plugins { kotlin("jvm") }
+dependencies { compileOnly("dev.korrekt:korrekt-pipeline:0.1.0") }
+
+// second/src/main/kotlin/second/Count.kt
+package second
+import korrekt.pipeline.*
+import java.io.File
+
+class Count : Checker {
+    override val name = "count"
+    override val format = "lean"            // it reads what the translator `lean` writes
+    override fun check(problem: Problem, work: File, run: Run) = Verdict(true, problem.claims.toString() + " claims counted")
+}
+
+// second/src/main/resources/META-INF/services/korrekt.pipeline.Checker
+second.Count
+
+// build.gradle.kts of the core
+dependencies { kotlinCompilerPluginClasspath(project(":second")) }
+```
+
+`./gradlew korrektVerify -Pkorrekt.checker=lean,count` now asks both, and `-Pkorrekt.checker=count` only the new one, without Lean.
+
+- **Several translators** each write a problem, and every problem needs a checker. **Several checkers** run at the same time, and every one has to accept. Then each pair works in a directory of its own, `build/korrekt/<target>/<checker>-<translator>`. A single pair works in `build/korrekt/<target>` itself.
+- **A translator** gets the `Program`: the core, who owns what in each function, what each function may change, the order of the definitions, and the contracts that each proof may use. It is asked three times, so that mistakes come in a helpful order: for the declarations, for the types, and for the whole problem. Whatever it does not understand completely has to fail, with `fail(element, "…")` inside of `run.guard(core, file) { … }`, and never be approximated.
+- **A checker** gets the problem and a directory. If it does not accept, it reports every reason with `run.error(…)`. If it reports none, the pipeline does: a "no" cannot look like a "yes".
+- **A check** is a `Step` with a `stage`. It finds the core under `CORE`, and the code of the whole module under `MODULE`.
+- **An extension** gets the list before it runs, and can for example put a faster check in front of the proofs: `pipeline.before("prove", Stage("quick", MyStep()))`.
+
+The translator `names`, the checkers and the check that the tests use show all four in a few lines each: `korrekt-compiler-plugin/src/test/kotlin/korrekt/plugin/Fakes.kt`.
+
+The Gradle properties become the options `translator` and `checker` of the compiler plugin, one for each name: the compiler cuts the value of an option at each comma, so a list is the same option several times. The compiler plugin has three more options for this. From Gradle they are compiler arguments, for example `kotlin { compilerOptions { freeCompilerArgs.addAll("-P", "plugin:dev.korrekt:trace=/tmp/trace.txt") } }`.
+
+| Option | Effect |
+|---|---|
+| `set=<key>=<value>` | A setting that only one part knows. The part reads it with `run.settings["key"]`. No commas in the value |
+| `parallel=false` | What could run at the same time runs one after the other |
+| `trace=<file>` | Writes each step that ran and how long it took to a file |
+
 ## Tests
 
-`./gradlew -p tooling check` (about 3 minutes) runs
+`./gradlew -p tooling check` (about 3.5 minutes) runs
 
-- 91 tests of the compiler plugin: correct code, wrong code, cheating proofs, 681 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, and modules that use a core from another module,
+- 106 tests of the compiler plugin: correct code, wrong code, cheating proofs, 681 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, and modules that use a core from another module. Twelve of them exchange parts of the pipeline: other translators and checkers, several at once, a check and an extension, and combinations that do not fit,
+- 24 tests of the pipeline itself, without a compiler: order, gates, steps at the same time, and checkers that say no,
 - 10 tests of `Guarded` and `parallel` on the JVM, and 9 on native targets,
-- 10 tests of the Gradle plugin, which are separate builds with the published artifacts.
+- 11 tests of the Gradle plugin, which are separate builds with the published artifacts.

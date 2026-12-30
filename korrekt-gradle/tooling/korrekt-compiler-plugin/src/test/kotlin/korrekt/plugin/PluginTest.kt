@@ -1,5 +1,6 @@
 package korrekt.plugin
 
+import korrekt.lean.LEAN_VERSION
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.arguments.K2JVMCompilerArguments
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
@@ -16,17 +17,17 @@ import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 
-private val data = File(System.getProperty("korrekt.data"))
-private val out = File(System.getProperty("korrekt.work"))
+internal val data = File(System.getProperty("korrekt.data"))
+internal val out = File(System.getProperty("korrekt.work"))
 private val leanHome = File(System.getenv("LEAN_HOME") ?: "${System.getProperty("user.home")}/.local/share/mise/installs/lean/$LEAN_VERSION")
 
-private class Compilation(val exit: ExitCode, val errors: List<String>, val info: String, val places: List<Pair<String, String>>) {
+internal class Compilation(val exit: ExitCode, val errors: List<String>, val info: String, val places: List<Pair<String, String>>) {
     /** Functions that an error message says could not be proved. */
     val unproved = errors.mapNotNull { Regex("cannot prove (?:in )?(\\w+)").find(it)?.groupValues?.get(1) }.toSet()
 }
 
 /** Compiles `src/test/data/<name>`, or [source], with the plugin, as Gradle would. */
-private fun compile(name: String, vararg options: String, plugin: Boolean = true, into: String = name, classpath: List<File> = emptyList(), source: File = File(data, name)): Compilation {
+internal fun compile(name: String, vararg options: String, plugin: Boolean = true, into: String = name, classpath: List<File> = emptyList(), source: File = File(data, name), more: K2JVMCompilerArguments.() -> Unit = {}): Compilation {
     val errors = mutableListOf<String>(); val info = StringBuilder(); val places = mutableListOf<Pair<String, String>>()
     val collector = object : MessageCollector {
         override fun clear() {}
@@ -36,16 +37,18 @@ private fun compile(name: String, vararg options: String, plugin: Boolean = true
         }
     }
     val base = mapOf("lean" to "$leanHome", "work" to "$out/$into/lean", "cache" to "$out/cache", "package" to "bank.core", "reuse" to "false")
-    val all = base + options.associate { it.substringBefore('=') to it.substringAfter('=') }
+    val given = options.map { it.substringBefore('=') to it.substringAfter('=') } // some options can be given several times
+    val all = base.filterKeys { k -> given.none { it.first == k } }.toList() + given
     val exit = K2JVMCompiler().exec(collector, Services.EMPTY, K2JVMCompilerArguments().apply {
         freeArgs = listOf(source.path)
         destination = File(out, "$into/classes").apply { deleteRecursively() }.path
         this.classpath = (listOf(System.getProperty("korrekt.api")) + classpath).joinToString(File.pathSeparator)
         noStdlib = true; jvmTarget = "17"
         if (plugin) {
-            pluginClasspaths = arrayOf(System.getProperty("korrekt.jar"))
+            pluginClasspaths = System.getProperty("korrekt.jar").split(File.pathSeparator).toTypedArray() // the plugin and its parts
             pluginOptions = all.map { (k, v) -> "plugin:$PLUGIN_ID:$k=$v" }.toTypedArray()
         }
+        more()
     })
     return Compilation(exit, errors, info.toString(), places)
 }
@@ -88,6 +91,32 @@ class PluginTest {
     /** Everything that two threads could use at the same time, in the core and in the code around it. */
     @TestFactory fun `rejects data races`(): List<DynamicTest> = listOf(accepted("threads", "boundary=total"), accepted("portable", "boundary=total"),
         rejectedLines("threads2", "boundary=total"), rejectedLines("portable2", "boundary=total"), rejectedLines("portable3", "boundary=total"), rejectedLines("parallel2"), rejectedLines("parallel3"), rejectedLines("parallel4"))
+
+    /** An inline function is verified where it is used. One that nothing uses gets a warning. */
+    @Test fun `warns about an inline function that nothing uses`() {
+        val c = compile("unused")
+        assertEquals(emptyList<String>(), c.errors); assertEquals(ExitCode.OK, c.exit)
+        assertTrue("[korrekt] inline function never is never used in the core, so nothing in it has been verified" in c.info, c.info)
+        assertFalse("inline function twice" in c.info, c.info)
+    }
+
+    /** Gradle starts the compiler also for a module without Kotlin files. Then there is nothing to verify, and nothing to complain about. */
+    @Test fun `a module without files is done at once`() {
+        val trace = File(out, "empty/trace.txt")
+        val source = File(out, "empty/src").apply { mkdirs() }
+        val c = compile("empty", "package=", "trace=$trace", source = source) { allowNoSourceFiles = true } // no package: the whole module is the core
+        assertEquals(emptyList<String>(), c.errors); assertEquals(ExitCode.OK, c.exit)
+        assertEquals(listOf("select/core"), trace.readLines().map { it.substringBefore(':') })
+        // A package that was asked for has to be there.
+        val named = compile("empty", into = "empty-package", source = source) { allowNoSourceFiles = true }
+        assertEquals(listOf("[korrekt] package bank.core, configured for verification, has no source files in this compilation"), named.errors)
+    }
+
+    /** The code around the core in the same module is checked only if the boundary is total. Without that, the file full of mistakes from above compiles. */
+    @Test fun `only a total boundary looks at the code around the core`() {
+        val c = compile("threads2", into = "threads2-open")
+        assertEquals(emptyList<String>(), c.errors); assertEquals(ExitCode.OK, c.exit)
+    }
 
     /** The same with the core in one module and the code that uses it in another one, which only sees the class files of the core. */
     @TestFactory fun `rejects data races in other modules`(): List<DynamicTest> = listOf("threads" to "threads", "portable" to "portable", "threads2" to "threads2", "threads3" to "threads3", "portable2" to "portable").map { (app, core) -> dynamicTest(app) {
