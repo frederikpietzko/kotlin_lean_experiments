@@ -84,6 +84,15 @@ class PluginTest {
 
     @TestFactory fun `proves code with lambdas`(): List<DynamicTest> = listOf(accepted("lambdas"), accepted("functions"), accepted("trusted", "boundary=total"), accepted("parallel"), accepted("readme", "boundary=total"))
 
+    /** The same code has to give the same Lean every time, in every JVM: otherwise a result that is already there is not found again. So a loop writes about its objects in the order in which they appear, not in the order of their hash codes. */
+    @Test fun `writes about the objects of a loop in the order in which they appear`() {
+        val c = compile("frames")
+        assertEquals(emptyList<String>(), c.errors); assertEquals(ExitCode.OK, c.exit)
+        val gen = File(out, "frames/lean/Gen.lean").readText(); val objects = listOf("first", "second", "third", "fourth", "fifth", "sixth", "own")
+        assertEquals(objects, Regex("let ([a-z]+)(_\\d+)?_before := ").findAll(gen).map { it.groupValues[1] }.toList())
+        assertEquals(objects, Regex("\\(([a-z]+)(_\\d+)?\\.id = \\w+_before\\.id\\)").findAll(gen).map { it.groupValues[1] }.toList())
+    }
+
     /** What a lambda captures counts as used where the lambda is, and a function value cannot change anything. */
     @TestFactory fun `rejects lambdas that would hide something`(): List<DynamicTest> =
         listOf(rejectedLines("lambdas2"), rejectedLines("lambdas3"), rejectedLines("lambdas4"), rejectedLines("lambdas5"), rejectedLines("lambdas6"), rejectedLines("functions2"), rejectedLines("functions3"), rejectedLines("functions4"), rejectedLines("functions5"), rejectedLines("functions6"), rejectedLines("functions7"), rejectedLines("trusted2", "boundary=total"))

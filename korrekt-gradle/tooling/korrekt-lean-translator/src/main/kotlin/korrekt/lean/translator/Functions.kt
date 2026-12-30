@@ -179,8 +179,9 @@ class FunctionTranslator(val model: LeanModel, val file: IrFile, val fn: IrFunct
 
     // ---------------------------------------------------------------- mutable objects: every use of one is translated to its place
 
-    private val rootNames = HashMap<Root, String>()
-    private val rootTypes = HashMap<Root, IrType>()
+    /** In the order in which the objects appear. A loop writes lines for them in this order, and the same code has to give the same Lean every time. */
+    private val rootNames = LinkedHashMap<Root, String>()
+    private val rootTypes = LinkedHashMap<Root, IrType>()
     private fun own(r: Root, name: String, type: IrType) { rootNames[r] = name; rootTypes[r] = type }
     /** Loops have to keep the class invariant of the objects they change. */
     private fun mayBreak(n: String, type: IrType, at: IrElement, name: String) { model.invariant(type)?.let { mutable += "Kt.At ${loc(at, "init check of $name")} ($it $n)" } }

@@ -415,7 +415,7 @@ The Gradle properties become the options `translator` and `checker` of the compi
 
 `./gradlew -p tooling check` (about 3.5 minutes) runs
 
-- 106 tests of the compiler plugin: correct code, wrong code, cheating proofs, 681 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, and modules that use a core from another module. Twelve of them exchange parts of the pipeline: other translators and checkers, several at once, a check and an extension, and combinations that do not fit,
+- 107 tests of the compiler plugin: correct code, wrong code, cheating proofs, 681 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, and modules that use a core from another module. Twelve of them exchange parts of the pipeline: other translators and checkers, several at once, a check and an extension, and combinations that do not fit,
 - 24 tests of the pipeline itself, without a compiler: order, gates, steps at the same time, and checkers that say no,
 - 10 tests of `Guarded` and `parallel` on the JVM, and 9 on native targets,
 - 11 tests of the Gradle plugin, which are separate builds with the published artifacts.
