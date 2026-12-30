@@ -351,8 +351,8 @@ Each part is a Gradle project and an artifact of its own. Three of them never se
 | `korrekt-ownership` | `ownership` | yes |
 | `korrekt-threads` | `portable`, `outside` | yes |
 | `korrekt-lean` | What the next two agree on: the form of a Lean problem, and the runtime `Rt.lean` | no |
-| `korrekt-lean-translator` | `lean declarations`, `lean types`, `lean translation` | yes |
-| `korrekt-lean-checker` | `lean proof`: runs Lean, and turns its answers into errors at the right place in the Kotlin code | no |
+| `korrekt-lean/korrekt-lean-translator` | `lean declarations`, `lean types`, `lean translation` | yes |
+| `korrekt-lean/korrekt-lean-checker` | `lean proof`: runs Lean, and turns its answers into errors at the right place in the Kotlin code | no |
 | `korrekt-compiler-plugin` | The options, the list above (`Standard.kt`), and the steps of `code` | yes |
 
 Steps hand their results to each other under keys, such as `CORE`, `PROGRAM` and `PROBLEMS`, and each step says which ones it needs and provides. A list of steps that does not fit together fails before anything runs. Steps that read the compiler's tree of the program run one after the other, in the order of the list, because that tree is not made for several threads. A step that only works with text, files and processes says `concurrent`, and runs at the same time as its neighbours: checkers do. Messages come in the order of the list all the same, so a build says the same thing every time.

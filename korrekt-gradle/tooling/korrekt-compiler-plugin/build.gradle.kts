@@ -19,10 +19,10 @@ dependencies {
     implementation(project(":korrekt-ownership"))
     implementation(project(":korrekt-threads"))
     // Found by name when the plugin runs, like every other translator and checker.
-    runtimeOnly(project(":korrekt-lean-translator"))
-    runtimeOnly(project(":korrekt-lean-checker"))
+    runtimeOnly(project(":korrekt-lean:korrekt-lean-translator"))
+    runtimeOnly(project(":korrekt-lean:korrekt-lean-checker"))
     testImplementation(project(":korrekt-lean"))
-    testImplementation(project(":korrekt-lean-translator"))
+    testImplementation(project(":korrekt-lean:korrekt-lean-translator"))
     testImplementation(libs.kotlin.compiler)
     testImplementation(libs.junit)
     testRuntimeOnly(libs.junit.launcher)

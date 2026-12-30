@@ -27,6 +27,7 @@ In `korrekt-gradle/tooling/`. The compiler plugin is a pipeline of stages, and e
 | `report`, `code` | Deleting proved contracts from the code, `BrokenPromise`, notes for other modules | `korrekt-compiler-plugin`: `Finish.kt` |
 
 - `korrekt-pipeline`: stages, steps, keys, messages, and the interfaces `Problem`, `Checker`, `Check`, `Extension`. Plain Kotlin without the compiler, like `korrekt-lean` and `korrekt-lean-checker`. The interface `Translator` is in `korrekt-frontend`.
+- Everything about Lean is one Gradle project, `korrekt-lean`, with the translator and the checker nested in it: `korrekt-lean/korrekt-lean-translator`, `korrekt-lean/korrekt-lean-checker`, in Gradle `:korrekt-lean:korrekt-lean-translator`.
 - `korrekt-lean/src/main/resources/korrekt/lean/Korrekt/Rt.lean`: the model (numbers, errors, loops), then the tactics `kt_…`. `kt_compute` is the heart of the automation. `korrekt-lean` also has what translator and checker agree on: `LeanProblem`, `LEAN_VERSION`.
 - `korrekt-api`: contract functions, markers, `Guarded`, `parallel`, for JVM and native. `korrekt-gradle-plugin`: options and dependencies.
 - Generated per module: `Gen.lean` (the program), `Auto.lean` (proofs), `Check.lean`. **When something is strange, read `Gen.lean` first.**

@@ -11,5 +11,5 @@ include(":korrekt-api", ":korrekt-gradle-plugin")
 include(":korrekt-pipeline", ":korrekt-frontend", ":korrekt-compiler-plugin")
 // Checks that need no prover.
 include(":korrekt-subset", ":korrekt-ownership", ":korrekt-threads")
-// The translator to Lean and the checker with Lean, and what the two agree on.
-include(":korrekt-lean", ":korrekt-lean-translator", ":korrekt-lean-checker")
+// Everything about Lean in one project: what the translator and the checker agree on, and nested in it the two themselves.
+include(":korrekt-lean", ":korrekt-lean:korrekt-lean-translator", ":korrekt-lean:korrekt-lean-checker")

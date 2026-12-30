@@ -54,7 +54,7 @@ def gradle(*args, tree=GRADLE):
 
 def modules(tooling=TOOLING):
     """The modules that the compiler plugin consists of: every one with code, but the API and the Gradle plugin."""
-    return sorted(d.name for d in tooling.iterdir() if (d / 'src/main/kotlin').is_dir() and d.name not in ('korrekt-api', 'korrekt-gradle-plugin'))
+    return sorted(str(d.relative_to(tooling)) for d in (*tooling.iterdir(), *tooling.glob('korrekt-lean/*')) if (d / 'src/main/kotlin').is_dir() and d.name not in ('korrekt-api', 'korrekt-gradle-plugin'))  # the Lean parts are nested
 
 def build(tree=GRADLE):
     """Builds the plugin with all its parts, and the API of [tree]. Returns the first compiler errors, or nothing."""
