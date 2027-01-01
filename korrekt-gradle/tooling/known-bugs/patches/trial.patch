@@ -1,0 +1,166 @@
+diff --color -ruN a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt
+--- a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt	2026-12-31 21:58:56
++++ b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt	2026-12-31 21:58:56
+@@ -130,6 +130,15 @@
+ 
+     fun checkClass(c: IrClass) {
+         if (c.typeParameters.isNotEmpty()) fail(c, "generic class ${c.name} is not supported yet")
++        // Trial: code of a class that no translator writes down is refused (F03, F04, F10 to F13).
++        if (c.kind == ClassKind.ENUM_CLASS && root(c) != null) fail(c, "an enum class as a case of a sealed hierarchy is not supported yet; wrap it in a data class")
++        if (c.modality == Modality.SEALED) c.primaryConstructor?.parameters?.firstOrNull()?.let { fail(c, "a constructor parameter of a sealed class is not supported yet; declare the property in every case") }
++        c.declarations.firstOrNull { it is IrAnonymousInitializer }?.let { init ->
++            if (c.kind == ClassKind.OBJECT) fail(init, "an init block in an object is not supported yet; check its conditions in the functions that use the object")
++            if (c.kind == ClassKind.ENUM_CLASS) fail(init, "an init block in an enum class is not supported yet; check its conditions in the functions that use the enum")
++        }
++        if (c.kind == ClassKind.ENUM_CLASS) c.declarations.filterIsInstance<IrProperty>().firstOrNull { !it.isFakeOverride && it.backingField != null }?.let { fail(it, "a property with a value of its own in an enum class is not supported yet; write it as a computed property or as a function") }
++        if (c.declarations.any { it is IrField }) fail(c, "a core class that implements an interface with 'by' is not supported yet")
+         val extra = c.declarations.filter { it.origin == IrDeclarationOrigin.DEFINED || it is IrAnonymousInitializer }.firstOrNull { d ->
+             when (d) {
+                 is IrConstructor -> !d.isPrimary
+diff --color -ruN a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt
+--- a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt	1970-01-01 01:00:00
++++ b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt	2026-12-31 21:59:08
+@@ -0,0 +1,63 @@
++package korrekt.frontend
++
++import korrekt.pipeline.Run
++import org.jetbrains.kotlin.ir.declarations.IrClass
++import org.jetbrains.kotlin.ir.declarations.IrDeclaration
++import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithName
++import org.jetbrains.kotlin.ir.declarations.IrExternalPackageFragment
++import org.jetbrains.kotlin.ir.expressions.IrCall
++import org.jetbrains.kotlin.ir.util.isFromJava
++
++/**
++ * Where a declaration of a library is declared: its package, `/`, and its names inside of the package, such as `kotlin/Int.plus` or
++ * `kotlin.ranges/until`. Null for a declaration of the sources that are compiled now, and for a local one.
++ *
++ * The full name of a declaration does not say this. `object kotlin { fun run(block: () -> Int) = 42 }` in the root package has a
++ * member with the full name `kotlin.run`, which is also the full name of the function `run` of the package `kotlin`.
++ */
++fun IrDeclaration.library(): String? {
++    val names = ArrayList<String>(); var at = this
++    while (true) {
++        names += (at as? IrDeclarationWithName ?: return null).name.asString()
++        when (val parent = at.parent) {
++            is IrClass -> at = parent
++            is IrExternalPackageFragment -> return parent.packageFqName.asString() + "/" + names.asReversed().joinToString(".")
++            else -> return null
++        }
++    }
++}
++
++/** Packages whose names mean something to the translation, or to the stages before it. */
++private val meaningful = listOf("kotlin" to "Kotlin's library", "korrekt" to "korrekt")
++
++/**
++ * Refuses every call in the core that only looks like a call of Kotlin's library or of korrekt.
++ *
++ * The frontend and the translation recognise what they know by the full name of what is called (`kotlin.run`, `kotlin.require`,
++ * `korrekt.parallel`, `kotlin.internal.ir.EQEQ`), and the call of a function value by the name `invoke` with a function as the first
++ * argument. A program can give these names to declarations of its own: an object named `kotlin` in the root package, or a function
++ * `invoke(f: (Int) -> Int, x: Int)`. Such a call was once taken for the real one, its code was never looked at, and a false claim was
++ * proved. So before anything is expanded or translated, a call whose
++ * full name begins with one of these packages has to call a declaration that a library declares in a package of that name.
++ *
++ * After this, a full name that begins with `kotlin.` or `korrekt.` can be believed. It has to be compared as a whole, though: a part
++ * of a name (how it ends, what it contains, the name without its package) is also the part of a name of the program.
++ */
++fun libraryNamesAreReal(core: Core, run: Run) {
++    for (file in core.files) for (call in elements(file).filterIsInstance<IrCall>()) run.guard(core, file) {
++        val name = call.fq(); val declared = call.symbol.owner.library()?.substringBefore('/')
++        fun inside(pack: String) = declared == pack || declared?.startsWith("$pack.") == true
++        // A declaration of Java is none of these libraries, whatever its package is called: where the translation knows them by a name,
++        // they are written in Kotlin. A Java class `ranges` of the program in a package `kotlin` stands where a library stands, outside
++        // of the sources that are translated, and its static methods have the full names `kotlin.ranges.until` and
++        // `kotlin.ranges.contains`. `R.contains(R.until(a, b), x)` over such a class was once taken for the test of Kotlin's range,
++        // and a comparison `kotlin.internal.ir.less(long, int)` of Java for the one of the compiler: two false claims were proved.
++        if (call.symbol.owner.isFromJava()) meaningful.firstOrNull { (pack, _) -> name.startsWith("$pack.") }?.let { (_, whose) ->
++            fail(call, "$name here is not the one of $whose: a declaration that only has that name is not supported")
++        }
++        meaningful.firstOrNull { (pack, _) -> name.startsWith("$pack.") && !inside(pack) }?.let { (_, whose) ->
++            fail(call, "$name here is not the one of $whose: a declaration that only has that name is not supported")
++        }
++        if (call.isInvoke() && !inside("kotlin")) fail(call, "a function named invoke whose first argument is a function is not supported: it looks like the call of that function")
++    }
++}
+diff --color -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2026-12-31 21:58:56
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2026-12-31 21:58:56
+@@ -525,9 +525,9 @@
+     }
+ 
+     private fun comparison(e: IrCall): Triple<String, IrExpression, IrExpression>? {
+-        val op = compare[e.fq().removePrefix(IR)] ?: return null
++        val name = e.fq(); val op = (if (name.startsWith(IR)) compare[name.removePrefix(IR)] else null) ?: return null
+         val a = e.arguments[0]!!; val b = e.arguments[1]!!
+-        if (a is IrCall && a.fq().endsWith(".compareTo") && b is IrConst && b.value == 0) {
++        if (a is IrCall && (a.fq() == "kotlin.Int.compareTo" || a.fq() == "kotlin.Long.compareTo") && b is IrConst && b.value == 0) {
+             a.arguments.firstOrNull { it != null && !it.type.isInt() && !it.type.isLong() }?.let { fail(e, "only Int and Long can be compared with $op") }
+             return Triple(op, a.arguments[0]!!, a.arguments[1]!!)
+         }
+@@ -537,10 +537,11 @@
+     /** `x in a..b`, `x in a until b`: the bounds, and whether the upper one is excluded. */
+     private class Range(val x: IrExpression, val low: IrExpression, val high: IrExpression, val open: Boolean)
+     private fun range(e: IrExpression): Range? {
+-        if (e !is IrCall || e.symbol.owner.name.asString() != "contains") return null
++        if (e !is IrCall || e.symbol.owner.name.asString() != "contains" || !e.fq().startsWith("kotlin.ranges.")) return null
+         val r = e.arguments[0] as? IrCall ?: return null; val x = e.arguments[1] ?: return null
+         val open = when (r.fq()) { "kotlin.Int.rangeTo", "kotlin.Long.rangeTo" -> false; "kotlin.ranges.until", "kotlin.Int.rangeUntil", "kotlin.Long.rangeUntil" -> true; else -> return null }
+         return Range(x, r.arguments[0]!!, r.arguments[1]!!, open).takeIf { listOf(it.x, it.low, it.high).all { n -> !n.type.isNullable() && numeric(n.type) } }
++            ?.also { if (changesInside(e)) fail(e, "a range test with a part that changes a variable or an object is not supported: compute that part before the test, and keep it in a 'val'") }
+     }
+ 
+     private fun numeric(t: IrType) = t.nonNull().let { it.isInt() || it.isLong() }
+@@ -565,13 +566,11 @@
+         return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+     }
+ 
++    private val limits = mapOf("kotlin.Int.Companion.<get-MIN_VALUE>" to Int.MIN_VALUE.toLong(), "kotlin.Int.Companion.<get-MAX_VALUE>" to Int.MAX_VALUE.toLong(), "kotlin.Long.Companion.<get-MIN_VALUE>" to Long.MIN_VALUE, "kotlin.Long.Companion.<get-MAX_VALUE>" to Long.MAX_VALUE)
+     private fun literal(e: IrExpression): String? = when {
+         e is IrConst && (e.kind == IrConstKind.Int || e.kind == IrConstKind.Long) -> e.value.toString().let { if (it.startsWith("-")) "($it)" else it }
+         e is IrCall && (e.fq() == "kotlin.Int.toLong" || e.fq() == "kotlin.Number.toLong") -> literal(e.arguments[0]!!)
+-        e is IrCall && e.origin == IrStatementOrigin.GET_PROPERTY && e.fq().contains("Companion") && e.fq().contains("_VALUE") -> {
+-            val long = e.fq().contains("Long"); val max = e.fq().contains("MAX")
+-            (if (long) (if (max) Long.MAX_VALUE else Long.MIN_VALUE) else (if (max) Int.MAX_VALUE else Int.MIN_VALUE)).toString().let { if (max) it else "($it)" }
+-        }
++        e is IrCall && e.origin == IrStatementOrigin.GET_PROPERTY && e.fq() in limits -> limits.getValue(e.fq()).toString().let { if (it.startsWith("-")) "($it)" else it }
+         else -> null
+     }
+ 
+@@ -677,7 +676,8 @@
+         if (fq == "kotlin.Number.toLong") return "(Kt.i2l ${expr(a(0), out, env, a(0).type)})"
+         if (comparison(e) != null || range(e) != null || fq == IR + "EQEQ" || fq == "kotlin.Boolean.not") return "(decide (${cond(e, out, env)}))"
+         when (fq) {
+-            IR + "CHECK_NOT_NULL" -> return expr(a(0), out, env, a(0).type.nonNull())
++            // Trial (F14): a value of the type Nothing? is always null, so this check always fails.
++            IR + "CHECK_NOT_NULL" -> return if (a(0).type.isNullableNothing()) { val v = expr(a(0), out, env, a(0).type); out.line(impossible(e, op, out)); v } else expr(a(0), out, env, a(0).type.nonNull())
+             IR + "noWhenBranchMatchedException", "kotlin.internal.throwNoWhenBranchMatchedException", "kotlin.error" -> return effect(out, impossible(e, op, out))
+         }
+         val prop = f.correspondingPropertySymbol?.owner
+@@ -808,9 +808,11 @@
+         val body = (l.body as IrContainerExpression).statements
+         val v = body[0] as IrVariable
+         val inner = (body[1] as? IrContainerExpression)?.takeIf { it.origin != IrStatementOrigin.FOR_LOOP && body.size == 2 }?.statements ?: body.drop(1)
+-        val a = expr(range.arguments[0]!!, out, env, range.arguments[0]!!.type)
+-        val hi = fresh("${v.name}_end"); out.line("let $hi : Int32 := ${expr(range.arguments[1]!!, out, env, range.arguments[1]!!.type)}")
+-        val lo = fresh("${v.name}_start"); out.line("let $lo : Int32 := $a")
++        val hi = fresh("${v.name}_end"); val lo = fresh("${v.name}_start")
++        snapshots(range) {
++            out.line("let $lo : Int32 := ${expr(range.arguments[0]!!, out, env, range.arguments[0]!!.type)}")
++            out.line("let $hi : Int32 := ${expr(range.arguments[1]!!, out, env, range.arguments[1]!!.type)}")
++        }
+         val n = fresh(v.name.asString()); names[v.symbol] = n
+         val from = literal(range.arguments[0]!!) ?: "$lo.toInt"; val to = literal(range.arguments[1]!!) ?: "$hi.toInt"
+         val end = (from.toIntOrNull()?.let { a -> to.toIntOrNull()?.let { b -> maxOf(a, b).toString() } }) ?: "max $from $to"
+diff --color -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt	2026-12-31 21:58:56
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt	2026-12-31 21:58:56
+@@ -37,6 +37,7 @@
+ 
+     /** Two functions with one name in Lean. */
+     override fun declarations(run: Run) {
++        korrekt.frontend.libraryNamesAreReal(core, run)
+         for (same in core.functions.groupBy { model.name(it) }.values) same.getOrNull(1)?.let { f -> run.guard(core, core.fileOf(f)) { fail(f, "a second function named ${f.name}; overloads are not supported yet") } }
+     }
+ 

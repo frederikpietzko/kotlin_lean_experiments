@@ -1,0 +1,189 @@
+diff -ruN a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt
+--- a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt	2027-01-01 04:00:15
++++ b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt	2027-01-01 04:00:15
+@@ -139,7 +139,7 @@
+             if (c.kind == ClassKind.OBJECT) fail(init, "an init block in an object is not supported yet; check its conditions in the functions that use the object")
+             if (c.kind == ClassKind.ENUM_CLASS) fail(init, "an init block in an enum class is not supported yet; check its conditions in the functions that use the enum")
+         }
+-        if (c.kind == ClassKind.ENUM_CLASS) c.declarations.filterIsInstance<IrProperty>().firstOrNull { !it.isFakeOverride && it.backingField != null }?.let { fail(it, "a property with a value of its own in an enum class is not supported yet; write it as a computed property or as a function") }
++        if (c.kind == ClassKind.ENUM_CLASS) c.declarations.filterIsInstance<IrProperty>().firstOrNull { p -> !p.isFakeOverride && p.backingField != null && fields(c).none { it.first == p.name.asString() } }?.let { fail(it, "a property with a value of its own in an enum class is not supported yet; write it as a computed property or as a function") }
+         if (c.declarations.any { it is IrField }) fail(c, "a core class that implements an interface with 'by' is not supported yet")
+         // Trial (F32): a computed property has one body for every proof, so nothing may override it.
+         c.declarations.filterIsInstance<IrProperty>().firstOrNull { p -> isComputed(p) && (c.modality != Modality.FINAL && p.getter!!.modality != Modality.FINAL || p.getter!!.overriddenSymbols.isNotEmpty()) }
+diff -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt	2027-01-01 03:20:08
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt	2027-01-01 03:20:08
+@@ -129,7 +129,7 @@
+ 
+     private fun readableName(c: Contract) = c.readable
+     /** Lean's notation, made to look like the Kotlin source again as far as possible. */
+-    private fun readable(s: String, c: Contract) = c.renamed.entries.fold(s) { text, (lean, kotlin) -> text.replace(Regex("(?<![\\w.])${Regex.escape(lean)}(?!\\w)"), kotlin) }.replace(Regex("Kt\\.At \"[^\"]*\"|Kt\\."), "").replace(Regex("\\s+"), " ")
++    private fun readable(s: String, c: Contract) = c.renamed.entries.fold(s) { text, (lean, kotlin) -> text.replace(Regex("(?<![\\w.])${Regex.escape(lean)}(?!\\w)"), kotlin) }.replace(Regex("Kt\\.At \"(?:[^\"\\\\]|\\\\.)*\"|Kt\\."), "").replace(Regex("\\s+"), " ")
+         .replace(Regex("[«»✝¹²³⁴⁵⁶⁷⁸⁹⁰]"), "").replace(".toInt", "").replace("¬¬", "").replace("True ∧ ", "")
+         .replace(Regex("\\((\\w+)\\)"), "$1").replace(Regex("([\\w.]+)\\.Inv'"), "$1 passed its init check").trim()
+     /** Hypotheses, without the contracts of called functions. */
+diff -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2027-01-01 03:20:08
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2027-01-01 03:55:35
+@@ -57,7 +57,7 @@
+         while (!used.add("${stem}_$i")) i++
+         return "${stem}_$i"
+     }
+-    private fun loc(e: IrElement, what: String) = "\"" + core.loc(e, file, what) + "\""
++    private fun loc(e: IrElement, what: String) = "\"" + core.loc(e, file, what).replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+     private fun canon(s: IrValueSymbol): IrValueSymbol = alias[s]?.let { canon(it) } ?: s
+     private fun nameOf(s: IrValueSymbol, at: IrElement) = names[canon(s)] ?: fail(at, if (fn is IrConstructor && s.owner in fn.parameters) "an init check has to hold for the object as long as it exists, but ${s.owner.name} is only an argument of the constructor; use a property, for example with 'this.'" else "reference to ${s.owner.name} outside its scope")
+     private fun immutable(s: IrValueSymbol) = (s.owner as? IrVariable)?.isVar != true
+@@ -309,7 +309,7 @@
+                 val m = b?.let { test(it.condition) }
+                 if (b != null && m != null && diverges(b.result) && (m.isNull || m.notIs != null)) {
+                     // All lines of the alternative start in the same column, behind the '|'. Lean takes a line further to the left for the other case, without an error.
+-                    val scratch = out.child().child(); stmt(b.result, scratch, env); val alternative = "  | " + scratch.lines.joinToString("\n").trimStart()
++                    val scratch = out.child().child(); scope { stmt(b.result, scratch, env) }; val alternative = "  | " + scratch.lines.joinToString("\n").trimStart()
+                     if (m.isNull) {
+                         val n = fresh(nameOf(m.symbol, s).trim('«', '»') + "_v")
+                         out.line("let some $n := ${nameOf(m.symbol, s)}"); out.line(alternative)
+@@ -321,9 +321,9 @@
+                 }
+                 // The same for a part of a mutable object that is not changed any more.
+                 if (b != null && diverges(b.result)) nullTest(b.condition)?.let { x ->
+-                    val scratch = out.scratch(); val v = expr(x, scratch, env, x.type)
++                    val scratch = out.scratch(); val v = scope { expr(x, scratch, env, x.type) }
+                     if (scratch.lines.isEmpty() && isFixed(v) && out.held(v) == null) {
+-                        val c = out.child(); stmt(b.result, c, env); val n = fresh("o")
++                        val c = out.child(); scope { stmt(b.result, c, env) }; val n = fresh("o")
+                         // Not `let some`: that would become a `match`, where the prover does not see the condition.
+                         out.line("if $v = none then"); out.add(c); out.line("let $n ← Kt.nn ${loc(b, "null check")} $v"); out.checked[v] = n
+                         return env
+@@ -437,7 +437,7 @@
+         if (bs.isEmpty()) { out.line("pure ()"); return }
+         val b = bs.first(); val rest = bs.drop(1)
+         if (b.condition.isTrue()) { leaf(b.result, out, env); return }
+-        fun arm(head: String, en: Env, f: (Out, Env) -> Unit) { out.line(head); val c = out.child().child(); f(c, en); out.add(c) }
++        fun arm(head: String, en: Env, f: (Out, Env) -> Unit) { out.line(head); val c = out.child().child(); scope { f(c, en) }; out.add(c) }
+         val m = test(b.condition)
+         if (m != null) {
+             val v = nameOf(m.symbol, b.condition); val key = canon(m.symbol)
+@@ -467,9 +467,9 @@
+             return
+         }
+         val c = snapshots(b.condition) { cond(b.condition, pre, env) }
+-        out.line("if $c then"); val t = out.child(); leaf(b.result, t, env); out.add(t)
++        out.line("if $c then"); val t = out.child(); scope { leaf(b.result, t, env) }; out.add(t)
+         enumSubject = enumTest(b.condition)
+-        if (rest.isNotEmpty()) { out.line("else"); val e = out.child(); branches(rest, e, e, env, leaf); out.add(e) }
++        if (rest.isNotEmpty()) { out.line("else"); val e = out.child(); scope { branches(rest, e, e, env, leaf) }; out.add(e) }
+     }
+ 
+     /** The enum value that the last condition compared: when all entries are excluded, the compiler's `else` is unreachable. */
+@@ -509,7 +509,7 @@
+             val rhs = if (and) e.branches[0].result else e.branches[1].result
+             val scratch = out.scratch(); val keep = HashSet(used); val before = out.lines.size; val checked = LinkedHashMap(out.checked)
+             val l = cond(e.branches[0].condition, out, env)
+-            val r = cond(rhs, scratch, env)
++            val r = scope { cond(rhs, scratch, env) }
+             if (scratch.lines.isEmpty()) return "($l ${if (and) "∧" else "∨"} $r)"
+             // Start again, with the right side in a branch of its own. What the left side does must not be there twice.
+             used.clear(); used += keep; while (out.lines.size > before) out.lines.removeAt(out.lines.lastIndex); out.checked.clear(); out.checked += checked
+@@ -623,7 +623,7 @@
+             }
+             is IrWhen -> if (e.origin == IrStatementOrigin.ANDAND || e.origin == IrStatementOrigin.OROR) {
+                 val scratch = out.scratch(); val keep = HashSet(used)
+-                val c = cond(e, scratch, env)
++                val c = scope { cond(e, scratch, env) }
+                 if (scratch.lines.isEmpty()) "(decide $c)" else { used.clear(); used += keep; valueOf(e.branches, out, env, e.type) }
+             } else valueOf(e.branches, out, env, expected)
+             is IrContainerExpression -> {
+@@ -644,8 +644,8 @@
+         val x = e.arguments[0]!!; val want = if (e.type.isNothing()) expected else e.type; val known = !want.isNothing() && !want.isUnit()
+         val v = expr(x, out, env, if (x.type.isNullableNothing() && known) want.makeNullable() else x.type)
+         // An `if` whose values are all `null` has no type of its own in Lean.
+-        if (!x.type.isNullableNothing()) nonNull(v, x, out) else if (v != "none" && known) out.line("let _ : ${ty(want.makeNullable(), e)} := $v")
+-        if (want.isNothing() || want.isUnit()) { out.line(impossible(e, "CHECK_NOT_NULL", out)); return "()" }
++        val unpacked = if (!x.type.isNullableNothing()) nonNull(v, x, out) else { if (v != "none" && known) out.line("let _ : ${ty(want.makeNullable(), e)} := $v"); null }
++        if (want.isNothing() || want.isUnit()) { out.line(impossible(e, "CHECK_NOT_NULL", out)); return unpacked ?: "()" }
+         val t = fresh("t"); out.line("let $t : ${ty(want, e)} ← ${impossible(e, "CHECK_NOT_NULL", out)}"); lastTemp = ""; return t
+     }
+ 
+@@ -721,13 +721,13 @@
+         core.lambdas[f]?.let { l -> return effect(out, model.callName(f) + (0 until l.captured).joinToString("") { " " + expr(e.arguments[it]!!, out, env, f.parameters[it].type) }) }
+         if (f in core.functions) {
+             // Borrowed objects are read when the call starts. The flow check makes sure that later arguments leave them alone.
+-            val early = f.parameters.indices.map { i -> val x = argument(e, i); if (x in flow.place && core.isPlace(x) && core.mode(f, f.parameters[i]) != Mode.TAKE) { refer(x, out, env); null } else { if (core.mode(f, f.parameters[i]) == Mode.CHANGE && core.isPlace(x)) placeless(x, "lend an object to ${f.name}, which may change it"); expr(x, out, env, f.parameters[i].type) } }
++            val early = f.parameters.indices.map { i -> val x = argument(e, i); if (x in flow.place && core.isPlace(x) && core.mode(f, f.parameters[i]) != Mode.TAKE) { refer(x, out, env); null } else { if (beginning.isNotEmpty() && core.mode(f, f.parameters[i]) == Mode.CHANGE && core.isPlace(x)) placeless(x, "lend an object to ${f.name}, which may change it"); expr(x, out, env, f.parameters[i].type) } }
+             val vs = early.mapIndexed { i, v -> v ?: argument(e, i).let { x -> read(flow.place.getValue(x), x, out, env).let { (o, t) -> fit(o, t, f.parameters[i].type, x, out) } } }
+             val action = model.name(f) + vs.joinToString("") { " $it" }
+             val lent = f.parameters.filter { core.mode(f, it) == Mode.CHANGE }
+             if (lent.isEmpty()) return effect(out, action)
+             val t = effect(out, action); lastTemp = ""
+-            for (p in lent) argument(e, f.parameters.indexOf(p)).let { x -> flow.place[x] ?: if (core.isPlace(x)) placeless(x, "lend an object to ${f.name}, which may change it") else null }?.let { place ->
++            for (p in lent) argument(e, f.parameters.indexOf(p)).let { x -> flow.place[x] ?: if (beginning.isNotEmpty() && core.isPlace(x)) placeless(x, "lend an object to ${f.name}, which may change it") else null }?.let { place ->
+                 val now = model.outName(p); val type = place.path.fold(rootTypes.getValue(place.root)) { x, n -> fieldType(x, n) }
+                 write(place, fit("$t.$now", p.type, type, e, out), e, out)
+             }
+@@ -759,7 +759,7 @@
+     private val loops = mutableListOf<Inside>()
+     private fun <T> inside(l: IrLoop, counter: String?, body: () -> T): T { loops += Inside(l, counter); try { return scope(body) } finally { loops.removeAt(loops.lastIndex) } }
+ 
+-    private fun loop(l: IrWhileLoop, out: Out, env: Env) = withReturns(l, out) {
++    private fun loop(l: IrWhileLoop, out: Out, env: Env) = withReturns(l, out, l.condition.isTrue() && !breaks(l)) {
+         val stmts = (l.body as? IrContainerExpression)?.statements ?: listOfNotNull(l.body)
+         val spec = stmts.takeWhile { it.specCall() != null }.map { it.specCall()!! }
+         val pre = out.child(); val outer = rootNames.keys.toSet()
+@@ -767,7 +767,7 @@
+         val b = out.child(); var en = env
+         inside(l, null) { for (s in stmts.drop(spec.size)) en = stmt(s, b, en) }
+         loopHeader(l, if (pre.lines.isEmpty()) "while $c" else "repeat", spec, !breaks(l) && !changes(l.condition) && !changesInside(l.condition), out, null, unchangedBy(l, outer, out))
+-        if (pre.lines.isEmpty()) out.line("do") else { out.add(pre); out.line("  if ¬ ($c) then break") }
++        if (pre.lines.isEmpty()) out.line("do") else { if (!pre.lines.first().trimStart().startsWith("let ")) out.line("  do"); out.add(pre); out.line("  if ¬ ($c) then break") }
+         if (b.lines.isEmpty()) b.line("pure ()")
+         out.add(b)
+     }
+@@ -793,13 +793,13 @@
+     private fun breaks(l: IrLoop) = contains(l) { it is IrBreak && it.loop == l }
+ 
+     /** Runs [body] with `return` turned into "store the result and break", and hands the result on after the loop. */
+-    private fun withReturns(l: IrLoop, out: Out, body: () -> Unit) {
++    private fun withReturns(l: IrLoop, out: Out, endless: Boolean = false, body: () -> Unit) {
+         val outer = loopResult
+         if (!contains(l) { it is IrReturn && it.returnTargetSymbol == fn.symbol }) { loopResult = null; body(); loopResult = outer; return }
+         val r = fresh("ret"); loopResult = r
+         out.line("let mut ${mut(r)} : Option $result := none"); body(); loopResult = outer
+         val v = fresh("ret_v"); out.line("if let some $v := $r then"); out.line(if (outer != null) "  $outer := some $v" else "  return $v"); if (outer != null) out.line("  break")
+-        if (l is IrWhileLoop && l.condition.isTrue() && !breaks(l)) { out.line("else"); out.line("  Kt.unreachable ${loc(l, "the end of a loop that only 'return' leaves")}") }
++        if (endless) { out.line("else"); out.line("  Kt.unreachable ${loc(l, "the end of a loop that only 'return' leaves")}") }
+     }
+ 
+     private fun loopHeader(l: IrLoop, head: String, spec: List<IrCall>, exitFact: Boolean, out: Out, extra: Pair<String, String>?, auto: List<String> = emptyList()) {
+@@ -934,7 +934,11 @@
+         val yes = prop(b.condition, true); val no = prop(b.condition, false)
+         if (yes == "True" && no == "False") return k(b.result)
+         if (yes == "False" && no == "True") return cases(branches.drop(1), at, k)
+-        return "(($yes ∧ ${k(b.result)}) ∨ ($no ∧ ${cases(branches.drop(1), at, k)}))"
++        val names = HashMap(bound); val classes = LinkedHashMap(beginning)
++        val first = k(b.result)
++        // Trial (R08): the rest of the clause was translated inside of the first way, and may have bound the same names again (a second object of one class, a second `let`).
++        bound.clear(); bound.putAll(names); beginning.clear(); beginning.putAll(classes)
++        return "(($yes ∧ $first) ∨ ($no ∧ ${cases(branches.drop(1), at, k)}))"
+     }
+     /** Values that `val`s inside a clause stand for, such as the subject of a `when`. */
+     private val bound = HashMap<IrValueSymbol, T>()
+@@ -957,7 +961,7 @@
+     }
+ 
+     private fun terms(es: List<IrExpression>, types: List<IrType>, k: (List<String>) -> String): String {
+-        fun go(i: Int, acc: List<String>): String = if (i == es.size) k(acc) else term(es[i]) { t -> machine(t, types[i]) { go(i + 1, acc + it) } }
++        fun go(i: Int, acc: List<String>): String = if (i == es.size) k(acc) else term(es[i]) { t -> if (t is Raw) sameFunction(t.type, types[i], es[i]); machine(t, types[i]) { go(i + 1, acc + it) } }
+         return go(0, emptyList())
+     }
+ 
+@@ -981,8 +985,7 @@
+                         fun go(i: Int, values: Map<String, String>): String {
+                             if (i == core.properties(c).size) { beginning.remove(c); return made(c, values.values.toList(), e.type, k) }
+                             val p = core.properties(c)[i]; val t = p.backingField!!.type; beginning[c] = LinkedHashMap(values)
+-                            // Trial (R08): what follows may create another object of this class, which binds the same parameters: they are put back for the next way of this initial value.
+-                            return term(p.backingField!!.initializer!!.expression) { v -> machine(v, t) { go(i + 1, values + (p.name.asString() to it)) }.also { for ((q, w) in ps.zip(vs)) bound[q.symbol] = Raw(w, q.type); beginning[c] = LinkedHashMap(values) } }
++                            return term(p.backingField!!.initializer!!.expression) { v -> machine(v, t) { go(i + 1, values + (p.name.asString() to it)) } }
+                         }
+                         go(0, emptyMap()).also { beginning.remove(c) }
+                     }

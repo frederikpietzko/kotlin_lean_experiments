@@ -1,0 +1,257 @@
+diff -ruN a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt
+--- a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt	2026-12-31 23:12:08
++++ b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Core.kt	2027-01-01 01:06:14
+@@ -141,6 +141,15 @@
+         }
+         if (c.kind == ClassKind.ENUM_CLASS) c.declarations.filterIsInstance<IrProperty>().firstOrNull { !it.isFakeOverride && it.backingField != null }?.let { fail(it, "a property with a value of its own in an enum class is not supported yet; write it as a computed property or as a function") }
+         if (c.declarations.any { it is IrField }) fail(c, "a core class that implements an interface with 'by' is not supported yet")
++        // Trial (F32): a computed property has one body for every proof, so nothing may override it.
++        c.declarations.filterIsInstance<IrProperty>().firstOrNull { p -> isComputed(p) && (c.modality != Modality.FINAL && p.getter!!.modality != Modality.FINAL || p.getter!!.overriddenSymbols.isNotEmpty()) }
++            ?.let { fail(it, "${c.name}.${it.name} can be overridden, or overrides a property; a computed property of a core class is not supported yet unless it is final, so use an extension property or a function with 'when'") }
++        // Trial (F33): what the JVM runs for a supertype of an enum class that is not of the core is looked at by nobody.
++        if (c.kind == ClassKind.ENUM_CLASS) c.superTypes.firstOrNull { it.classOrNull?.owner?.let { o -> o.isFromJava() || o.library() != "kotlin/Enum" } == true }?.let { fail(c, "an enum class that implements ${it.classFqName?.shortName() ?: "an interface"} is not supported yet: what the JVM runs for a type from outside the core is not checked") }
++        // Trial (F31): a case of a sealed hierarchy is compared by what is in it, and only a data class or an object is compared so on the JVM.
++        if (root(c) != null && (isPlain(c) || isMutable(c))) properties(c).firstOrNull { it.isVar }.let { p ->
++            fail(p ?: c, if (p != null) "'var ${p.name}' is only possible in final classes that are not part of a sealed hierarchy" else "${c.name} is a case of a sealed hierarchy and no data class: '==' on its objects asks whether they are the same object, which is not supported")
++        }
+         val extra = c.declarations.filter { it.origin == IrDeclarationOrigin.DEFINED || it is IrAnonymousInitializer }.firstOrNull { d ->
+             when (d) {
+                 is IrConstructor -> !d.isPrimary
+diff -ruN a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt
+--- a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt	2026-12-31 23:12:08
++++ b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt	2027-01-01 01:08:02
+@@ -1,11 +1,36 @@
+ package korrekt.frontend
+ 
+ import korrekt.pipeline.Run
++import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
++import org.jetbrains.kotlin.ir.IrElement
+ import org.jetbrains.kotlin.ir.declarations.IrClass
++import org.jetbrains.kotlin.ir.declarations.IrField
++import org.jetbrains.kotlin.ir.declarations.IrFunction
++import org.jetbrains.kotlin.ir.declarations.IrLocalDelegatedProperty
++import org.jetbrains.kotlin.ir.declarations.IrMutableAnnotationContainer
++import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
++import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
++import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
+ import org.jetbrains.kotlin.ir.declarations.IrDeclaration
+ import org.jetbrains.kotlin.ir.declarations.IrDeclarationWithName
+ import org.jetbrains.kotlin.ir.declarations.IrExternalPackageFragment
+ import org.jetbrains.kotlin.ir.expressions.IrCall
++import org.jetbrains.kotlin.ir.expressions.IrCallableReference
++import org.jetbrains.kotlin.ir.expressions.IrClassReference
++import org.jetbrains.kotlin.ir.expressions.IrConstructorCall
++import org.jetbrains.kotlin.ir.expressions.IrExpression
++import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
++import org.jetbrains.kotlin.ir.expressions.IrGetObjectValue
++import org.jetbrains.kotlin.ir.expressions.IrMemberAccessExpression
++import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
++import org.jetbrains.kotlin.ir.expressions.IrRichPropertyReference
++import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
++import org.jetbrains.kotlin.ir.types.IrSimpleType
++import org.jetbrains.kotlin.ir.types.IrType
++import org.jetbrains.kotlin.ir.types.classOrNull
++import org.jetbrains.kotlin.ir.types.typeOrNull
++import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
++import org.jetbrains.kotlin.ir.util.parentAsClass
+ import org.jetbrains.kotlin.ir.util.isFromJava
+ 
+ /**
+@@ -59,5 +84,83 @@
+             fail(call, "$name here is not the one of $whose: a declaration that only has that name is not supported")
+         }
+         if (call.isInvoke() && !inside("kotlin")) fail(call, "a function named invoke whose first argument is a function is not supported: it looks like the call of that function")
++    }
++    // Trial (F34): the same for what the core names without calling it. One error for each such declaration of a file, where the
++    // file names it first.
++    for (file in core.files) {
++        val all = elements(file); val told = HashSet<IrDeclaration>()
++        if (run.failed && all.any { it is IrCall && it.symbol.owner.pretends() != null }) continue
++        for (e in all) for (d in named(e)) if (d !in told) d.pretends()?.let { (name, whose) ->
++            told += d; run.guard(core, file) { fail(e, "$name here is not the one of $whose: a declaration that only has that name is not supported") }
++        }
++    }
++}
++
++/**
++ * The declarations that [e] names without calling them: the classes of its types and of their arguments, the supertypes of a class,
++ * the class of a constructor, of an object and of an enum constant, the classes of annotations, and what stands behind `::`.
++ */
++private fun named(e: IrElement): List<IrDeclaration> {
++    val out = ArrayList<IrDeclaration>()
++    fun type(t: IrType?) {
++        if (t !is IrSimpleType) return
++        (t.classifier.owner as? IrClass)?.let { out += it }
++        for (a in t.annotations) out += a.symbol.owner.parentAsClass
++        for (a in t.arguments) type(a.typeOrNull)
++    }
++    if (e is IrMutableAnnotationContainer) for (a in e.annotations) out += a.symbol.owner.parentAsClass
++    when (e) {
++        is IrClass -> e.superTypes.forEach { type(it) }
++        is IrTypeParameter -> e.superTypes.forEach { type(it) }
++        is IrFunction -> type(e.returnType)
++        is IrValueDeclaration -> type(e.type)
++        is IrField -> type(e.type)
++        is IrTypeOperatorCall -> type(e.typeOperand)
++        is IrConstructorCall -> out += e.symbol.owner.parentAsClass
++        is IrGetObjectValue -> out += e.symbol.owner
++        is IrGetEnumValue -> out += e.symbol.owner.parentAsClass
++        is IrClassReference -> type(e.classType)
++        is IrCallableReference<*> -> (e.symbol.owner as? IrDeclaration)?.let { out += it }
++        is IrRichFunctionReference -> (e.reflectionTargetSymbol?.owner as? IrDeclaration)?.let { out += it }
++        is IrRichPropertyReference -> (e.reflectionTargetSymbol?.owner as? IrDeclaration)?.let { out += it }
++        else -> {}
++    }
++    if (e is IrExpression) type(e.type)
++    if (e is IrMemberAccessExpression<*>) for (t in e.typeArguments) type(t)
++    return out
++}
++
++/**
++ * For a declaration whose full name begins with a package that means something, and that no library declares in a package of that
++ * name, or that Java declares: its full name, and whose it only seems to be. Null for every other declaration.
++ */
++private fun IrDeclaration.pretends(): Pair<String, String>? {
++    val name = (this as? IrDeclarationWithName)?.fqNameWhenAvailable?.asString() ?: return null
++    val declared = library()?.substringBefore('/')
++    return meaningful.firstOrNull { (pack, _) -> name.startsWith("$pack.") && (isFromJava() || !(declared == pack || declared?.startsWith("$pack.") == true)) }?.let { (_, whose) -> name to whose }
++}
++
++/**
++ * Trial (F40): refuses a function with `@JvmName` that takes a value of a value class. Java can call it by that name with a value
++ * that the constructor of the value class never saw.
++ */
++fun valuesComeFromConstructors(core: Core, run: Run) {
++    for (file in core.files) for (f in elements(file).filterIsInstance<IrSimpleFunction>()) {
++        if (f.annotations.none { it.symbol.owner.parentAsClass.library() == "kotlin.jvm/JvmName" }) continue
++        val of = f.parameters.firstNotNullOfOrNull { p -> p.type.classOrNull?.owner?.takeIf { it.isValue } } ?: continue
++        val name = f.correspondingPropertySymbol?.owner?.name ?: f.name
++        run.guard(core, file) { fail(f, "$name has '@JvmName' and takes a value of the value class ${of.name}: Java can then call it by that name with a value that the constructor of ${of.name} never saw, and a proof takes every value for one that the 'init' conditions hold for. This is not supported in a core; without '@JvmName' only Kotlin code can call it") }
++    }
++}
++
++/**
++ * Trial (C32): says that a class, an object and a delegated property cannot be declared inside of a function of the core. Without
++ * this the stage that expands lambdas ends with an exception of the compiler for each of them.
++ */
++fun insideOfFunctionsIsCode(core: Core, run: Run) {
++    for (file in core.files) for (e in elements(file)) when {
++        e is IrLocalDelegatedProperty -> run.guard(core, file) { fail(e, "a property with 'by' inside of a function is outside the core subset") }
++        e is IrClass && e.visibility == DescriptorVisibilities.LOCAL && (e.parent as? IrClass)?.visibility != DescriptorVisibilities.LOCAL ->
++            run.guard(core, file) { fail(e, "${if (e.name.isSpecial) "an object that is made in place ('object { }')" else "a class that is declared inside of a function"} is outside the core subset") }
+     }
+ }
+diff -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2026-12-31 23:30:50
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2027-01-01 01:11:21
+@@ -358,7 +358,9 @@
+                     else -> { val v = expr(s, out, env, s.type); if (v == lastTemp) rename(out, v, "let _ ←") }
+                 } }
+             }
+-            is IrGetValue, is IrConst, is IrGetObjectValue -> {}
++            is IrGetValue, is IrConst -> {}
++            // Trial (F39): the name of an object as a statement runs the code of that object on the JVM, so it has to be an object of the core.
++            is IrGetObjectValue -> if (core.root(s.symbol.owner) == null && !s.type.isUnit()) fail(s, "object ${s.symbol.owner.name} is not a core value")
+             is IrExpression -> snapshots(s) { expr(s, out, env, s.type) }
+             else -> fail(s, "${s::class.simpleName} is outside the core subset")
+         }
+@@ -483,7 +485,8 @@
+     /** `let t ← if/match ...` */
+     private fun valueOf(bs: List<IrBranch>, out: Out, env: Env, expected: IrType): String {
+         val c = out.child()
+-        branches(bs, out, c, env) { e, o, en -> if (diverges(e)) stmt(e, o, en) else o.line("pure ${expr(e, o, en, expected)}") }
++        // Trial (C33): a variable of a branch ends with the branch, like in the statement form (`body`).
++        branches(bs, out, c, env) { e, o, en -> scope { if (diverges(e)) { stmt(e, o, en) } else o.line("pure ${expr(e, o, en, expected)}") } }
+         val t = fresh("t"); out.line("let $t ←"); out.add(c); lastTemp = ""
+         return t
+     }
+@@ -601,7 +604,7 @@
+         literal(e)?.let { return "(${it.trim('(', ')')} : ${ty(e.type, e)})" }
+         return when (e) {
+             is IrConst -> when (e.kind) { IrConstKind.Boolean -> e.value.toString(); IrConstKind.Null -> "none"; IrConstKind.String -> string(e); else -> fail(e, "${e.kind} literals are outside the core subset") }
+-            is IrGetValue -> if (core.isMutable(e.type)) read(placeOf(e), e, out, env).let { (v, t) -> fit(v, t, e.type, e, out) } else nameOf(e.symbol, e).let { if (immutable(e.symbol)) it else snapshot(it, out) }
++            is IrGetValue -> if (core.isMutable(e.type)) read(placeOf(e), e, out, env).let { (v, t) -> snapshot(fit(v, t, e.type, e, out), out) } else nameOf(e.symbol, e).let { if (immutable(e.symbol)) it else snapshot(it, out) }
+             is IrGetObjectValue -> core.root(e.symbol.owner)?.let { "${model.name(it)}.${lid(e.symbol.owner.name.asString())}" } ?: if (e.type.isUnit()) "()" else fail(e, "object ${e.symbol.owner.name} is not a core value")
+             is IrGetEnumValue -> { ty(e.type, e); "${model.name(e.symbol.owner.parentAsClass)}.${lid(e.symbol.owner.name.asString())}" }
+             is IrConstructorCall -> {
+@@ -653,8 +656,7 @@
+         if (k in beginning) fail(at, "creating a ${k.name} creates another ${k.name}, without end")
+         for ((p, v) in ps.zip(arguments)) { names[p.symbol] = v; own(Root(p.symbol), v, p.type) }
+         val values = LinkedHashMap<String, String>(); beginning[k] = values
+-        for (p in core.properties(k)) values[p.name.asString()] = expr(p.backingField!!.initializer!!.expression, out, env, p.backingField!!.type)
+-        beginning.remove(k)
++        try { for (p in core.properties(k)) p.backingField!!.initializer!!.expression.let { x -> values[p.name.asString()] = snapshots(x) { expr(x, out, env, p.backingField!!.type) } } } finally { beginning.remove(k) }
+         return values.values.toList()
+     }
+ 
+@@ -663,11 +665,14 @@
+         val (target, value) = e.arguments.map { it!! }
+         refer(target, out, env)
+         val v = expr(value, out, env, p.backingField!!.type)
+-        write((flow.place[e] ?: fail(e, "this code cannot be reached")) + p.name.asString(), v, e, out)
++        write((flow.place[e] ?: placeless(e, "assign to a property of an object")) + p.name.asString(), v, e, out)
+         lastTemp = ""
+         return "()"
+     }
+ 
++    /** Code of a class that is translated into the function that makes the object has no places of its own. */
++    private fun placeless(at: IrElement, does: String): Nothing = fail(at, beginning.keys.lastOrNull()?.let { "an initial value of a property cannot $does: this is not supported yet; make the change in the function that creates the ${it.name}" } ?: "this code cannot be reached")
++
+     private fun call(e: IrCall, out: Out, env: Env): String {
+         val f = e.symbol.owner; val fq = e.fq(); val op = f.name.asString()
+         val prim = fq.removePrefix("kotlin.Int.").removePrefix("kotlin.Long.") != fq
+@@ -712,17 +717,17 @@
+             construct(k, vs, e, out)
+             return constructed(k, vs)
+         }
+-        if (e.isInvoke()) return invoke(e, out, env)
++        if (e.isInvoke() && e.symbol.owner !in core.lambdas) return invoke(e, out, env) // Trial (C30): `f::invoke` is lifted to a function named invoke
+         core.lambdas[f]?.let { l -> return effect(out, model.callName(f) + (0 until l.captured).joinToString("") { " " + expr(e.arguments[it]!!, out, env, f.parameters[it].type) }) }
+         if (f in core.functions) {
+             // Borrowed objects are read when the call starts. The flow check makes sure that later arguments leave them alone.
+-            val early = f.parameters.indices.map { i -> val x = argument(e, i); if (x in flow.place && core.isPlace(x) && core.mode(f, f.parameters[i]) != Mode.TAKE) { refer(x, out, env); null } else expr(x, out, env, f.parameters[i].type) }
++            val early = f.parameters.indices.map { i -> val x = argument(e, i); if (x in flow.place && core.isPlace(x) && core.mode(f, f.parameters[i]) != Mode.TAKE) { refer(x, out, env); null } else { if (core.mode(f, f.parameters[i]) == Mode.CHANGE && core.isPlace(x)) placeless(x, "lend an object to ${f.name}, which may change it"); expr(x, out, env, f.parameters[i].type) } }
+             val vs = early.mapIndexed { i, v -> v ?: argument(e, i).let { x -> read(flow.place.getValue(x), x, out, env).let { (o, t) -> fit(o, t, f.parameters[i].type, x, out) } } }
+             val action = model.name(f) + vs.joinToString("") { " $it" }
+             val lent = f.parameters.filter { core.mode(f, it) == Mode.CHANGE }
+             if (lent.isEmpty()) return effect(out, action)
+             val t = effect(out, action); lastTemp = ""
+-            for (p in lent) flow.place[argument(e, f.parameters.indexOf(p))]?.let { place ->
++            for (p in lent) argument(e, f.parameters.indexOf(p)).let { x -> flow.place[x] ?: if (core.isPlace(x)) placeless(x, "lend an object to ${f.name}, which may change it") else null }?.let { place ->
+                 val now = model.outName(p); val type = place.path.fold(rootTypes.getValue(place.root)) { x, n -> fieldType(x, n) }
+                 write(place, fit("$t.$now", p.type, type, e, out), e, out)
+             }
+@@ -976,9 +981,10 @@
+                         fun go(i: Int, values: Map<String, String>): String {
+                             if (i == core.properties(c).size) { beginning.remove(c); return made(c, values.values.toList(), e.type, k) }
+                             val p = core.properties(c)[i]; val t = p.backingField!!.type; beginning[c] = LinkedHashMap(values)
+-                            return term(p.backingField!!.initializer!!.expression) { v -> machine(v, t) { go(i + 1, values + (p.name.asString() to it)) } }
++                            // Trial (R08): what follows may create another object of this class, which binds the same parameters: they are put back for the next way of this initial value.
++                            return term(p.backingField!!.initializer!!.expression) { v -> machine(v, t) { go(i + 1, values + (p.name.asString() to it)) }.also { for ((q, w) in ps.zip(vs)) bound[q.symbol] = Raw(w, q.type); beginning[c] = LinkedHashMap(values) } }
+                         }
+-                        go(0, emptyMap())
++                        go(0, emptyMap()).also { beginning.remove(c) }
+                     }
+                 }
+             }
+@@ -1018,7 +1024,7 @@
+                         if (r == null) go(x.s, 0, emptyList()) else bind("${model.name(r)}.as${lid(c.name.asString())} \"\" ${x.s}", e.type) { go(it.s, 0, emptyList()) }
+                     }
+                 }
+-                if (e.isInvoke()) {
++                if (e.isInvoke() && e.symbol.owner !in core.lambdas) {
+                     val ts = core.functionParts(e.arguments[0]!!.type, e)
+                     return term(e.arguments[0]!!) { g -> present(g) { h -> terms(e.arguments.drop(1).map { it!! }, ts.dropLast(1)) { vs -> bind(apply(listOf(h.s) + vs), ts.last(), k) } } }
+                 }
+diff -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt	2026-12-31 23:12:09
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/LeanTranslator.kt	2027-01-01 01:08:02
+@@ -38,6 +38,8 @@
+     /** Two functions with one name in Lean. */
+     override fun declarations(run: Run) {
+         korrekt.frontend.libraryNamesAreReal(core, run)
++        korrekt.frontend.valuesComeFromConstructors(core, run)
++        korrekt.frontend.insideOfFunctionsIsCode(core, run)
+         for (same in core.functions.groupBy { model.name(it) }.values) same.getOrNull(1)?.let { f -> run.guard(core, core.fileOf(f)) { fail(f, "a second function named ${f.name}; overloads are not supported yet") } }
+     }
+ 

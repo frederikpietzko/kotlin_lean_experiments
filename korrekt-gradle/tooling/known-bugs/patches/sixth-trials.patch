@@ -1,0 +1,81 @@
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2027-01-01 12:08:05
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2027-01-01 12:08:05
+@@ -273,11 +273,8 @@
+         when (s) {
+             is IrVariable -> {
+                 val init = s.initializer ?: fail(s, "variables must be initialised at their declaration")
+-                // Trial (C37): a `val` whose value is `error(…)`. For the type Nothing there is no value to name. For another type the line gets the type of the variable: nothing else says it when the variable is never read.
+-                if (init is IrCall && init.fq() == "kotlin.error") {
+-                    if (s.type.isNothing()) return stmt(init, out, env)
+-                    if (!s.isVar && !core.isMutable(s.type)) { val n = fresh(s.name.asString()); names[s.symbol] = n; out.line("let $n : ${ty(s.type, s)} ← ${impossible(init, init.symbol.owner.name.asString(), out)}"); lastTemp = ""; return env }
+-                }
++                // Trial (C37): a variable of the type Nothing whose value is `error(…)` or `throw …`: there is no value to name.
++                if (s.type.isNothing() && (init is IrThrow || init is IrCall && init.fq() == "kotlin.error")) return stmt(init, out, env)
+                 if (s in flow.names) { refer(init, out, env); return env }
+                 if (init is IrGetValue && !s.isVar && !core.isMutable(s.type) && immutable(init.symbol) && init.type == s.type) { alias[s.symbol] = init.symbol; return env }
+                 val v = snapshots(init) { expr(init, out, env, s.type) }
+@@ -644,12 +641,18 @@
+                 for (s in e.statements.dropLast(1)) en = stmt(s, out, en)
+                 expr(e.statements.last() as? IrExpression ?: fail(e, "block without a value"), out, en, expected)
+             }
+-            is IrCall -> if (e.fq() == NOT_NULL && (e.arguments[0]!!.type.isNullableNothing() || e.type.isNothing())) never(e, out, env, expected) else call(e, out, env)
+-            is IrThrow -> effect(out, "Kt.unreachable ${loc(e, "throw")}")
++            is IrCall -> if (e.fq() == NOT_NULL && (e.arguments[0]!!.type.isNullableNothing() || e.type.isNothing())) never(e, out, env, expected) else call(e, out, env, expected)
++            is IrThrow -> noValue("Kt.unreachable ${loc(e, "throw")}", expected, e, out)
+             is IrFunctionExpression, is IrFunctionReference -> fail(e, "function values are outside the core subset")
+             is IrStringConcatenation -> fail(e, "strings are outside the core subset")
+             else -> fail(e, "${e::class.simpleName} is outside the core subset")
+         }
++    }
++
++    /** Trial (C37): `Kt.unreachable` as a value. It has any type, so its line says which one is wanted: nothing else does when the value is never read. */
++    private fun noValue(action: String, expected: IrType, at: IrElement, out: Out): String {
++        if (expected.isNothing() || expected.isUnit() || expected.isAny() || expected.isNullableAny()) return effect(out, action)
++        val t = fresh("t"); out.line("let $t : ${ty(expected, at)} ← $action"); lastTemp = ""; return t
+     }
+ 
+     /** `!!` on a value that is always null: its statements, the check, and then a value of the wanted type that nothing gets to. */
+@@ -686,7 +689,7 @@
+     /** Code of a class that is translated into the function that makes the object has no places of its own. */
+     private fun placeless(at: IrElement, does: String): Nothing = fail(at, beginning.keys.lastOrNull()?.let { "an initial value of a property cannot $does: this is not supported yet; make the change in the function that creates the ${it.name}" } ?: "this code cannot be reached")
+ 
+-    private fun call(e: IrCall, out: Out, env: Env): String {
++    private fun call(e: IrCall, out: Out, env: Env, expected: IrType): String {
+         val f = e.symbol.owner; val fq = e.fq(); val op = f.name.asString()
+         val prim = fq.removePrefix("kotlin.Int.").removePrefix("kotlin.Long.") != fq
+         fun a(i: Int) = e.arguments[i]!!
+@@ -708,7 +711,7 @@
+         when (fq) {
+             // Trial (F14): a value of the type Nothing? is always null, so this check always fails.
+             IR + "CHECK_NOT_NULL" -> return if (a(0).type.isNullableNothing()) { val v = expr(a(0), out, env, a(0).type); out.line(impossible(e, op, out)); v } else if ((a(0) is IrWhen || a(0) is IrContainerExpression) && a(0).type.isNullable()) nonNull(expr(a(0), out, env, a(0).type), a(0), out) else expr(a(0), out, env, a(0).type.nonNull())
+-            IR + "noWhenBranchMatchedException", "kotlin.internal.throwNoWhenBranchMatchedException", "kotlin.error" -> return effect(out, impossible(e, op, out))
++            IR + "noWhenBranchMatchedException", "kotlin.internal.throwNoWhenBranchMatchedException", "kotlin.error" -> return noValue(impossible(e, op, out), expected, e, out)
+         }
+         val prop = f.correspondingPropertySymbol?.owner
+         if (core.isSetter(e)) return assign(e, prop!!, out, env)
+@@ -827,7 +830,7 @@
+         val measure = spec.singleOrNull { it.fq() == DSL + "decreases" }?.let { atLoopHead { measure(it.lambda().single()) } }
+             ?: extra?.first ?: fail(l, "every loop in the core needs a 'decreases { }' measure")
+         val left = loopResult?.let { "done = true → $it = none" } ?: "done = true"
+-        val exit = if (exitFact) listOf("($left → ${extra?.second ?: /* Trial (R09): a condition that never has a value */ if (l.condition.type.isNothing()) "False" else atLoopHead { prop(l.condition, false) }})") else emptyList()
++        val exit = if (exitFact) listOf("($left → ${extra?.second ?: atLoopHead { leaving = true; try { prop(l.condition, false) } finally { leaving = false } }})") else emptyList()
+         val returned = loopResult?.let { r ->
+             val v = fresh("r"); listOf("($r = none ∨ done = true)") + ensures(v).map { "(∀ $v, $r = some $v → $it)" }
+         } ?: emptyList()
+@@ -877,6 +880,8 @@
+     private fun <X> atLoopHead(body: () -> X): X { loopHead = true; try { return with({ rootNames.getValue(it) }, body) } finally { loopHead = false } }
+     /** `while (x != null) { invariant { .. x .. } }`: Kotlin casts x to a type without null here, but an invariant also holds when the loop has ended. */
+     private var loopHead = false
++    /** Trial (R09): the condition of a loop is read for what holds when the loop is left through it. A part of the type Nothing (`error(…)`, `throw`) never has a value: where it was evaluated, the loop was not left that way. */
++    private var leaving = false
+     /** Inside of `old()`. */
+     private var before = false
+ 
+@@ -984,6 +989,7 @@
+     }
+ 
+     private fun term(e: IrExpression, k: (T) -> String): String {
++        if (leaving && e.type.isNothing()) return "False" // Trial (R09)
+         literal(e)?.let { return k(Num(it)) }
+         when (e) {
+             is IrConst -> return k(Raw(raw(e, Out(), Env(), e.type), e.type))

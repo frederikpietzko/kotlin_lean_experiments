@@ -1,0 +1,388 @@
+diff -ruN a/korrekt-gradle/tooling/korrekt-compiler-plugin/src/main/kotlin/korrekt/plugin/Plugin.kt b/korrekt-gradle/tooling/korrekt-compiler-plugin/src/main/kotlin/korrekt/plugin/Plugin.kt
+--- a/korrekt-gradle/tooling/korrekt-compiler-plugin/src/main/kotlin/korrekt/plugin/Plugin.kt	2026-12-30 17:35:55
++++ b/korrekt-gradle/tooling/korrekt-compiler-plugin/src/main/kotlin/korrekt/plugin/Plugin.kt	2027-01-01 09:16:00
+@@ -103,6 +103,7 @@
+         settings.dump?.writeText(moduleFragment.dump())
+         settings.report?.apply { parentFile.mkdirs(); writeText("") }
+         try {
++            settings.timeout
+             val pipeline = standardPipeline(settings, Parts.on(KorrektExtension::class.java.classLoader))
+             // An error stops the compiler before it writes any class file, so the last stages change code only if everything is proved.
+             pipeline.run(settings, reporter) { it[MODULE] = Module(moduleFragment.files, pluginContext, markers) }
+diff -ruN a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Expander.kt b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Expander.kt
+--- a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Expander.kt	2026-12-30 17:35:55
++++ b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Expander.kt	2027-01-01 09:20:51
+@@ -165,6 +165,8 @@
+     private class Around(val clauses: MutableList<IrStatement> = mutableListOf())
+     private var loop: Around? = null
+     private fun <T> inLoop(l: Around?, body: () -> T): T { val old = loop; loop = l; try { return body() } finally { loop = old } }
++    /** Trial (F43): a lambda in a clause is made and run where the clause stands. */
++    private var inClause = false
+ 
+     /** The code of [f], run with [args]. An `invariant` at its start goes to [clauses], with the arguments in place of the parameters. */
+     private fun run(f: IrExpression, args: List<IrExpression>, type: IrType, at: IrElement, clauses: MutableList<IrStatement>?): IrExpression {
+@@ -270,7 +272,7 @@
+     private inner class Work : IrElementTransformerVoid() {
+         override fun visitCall(expression: IrCall): IrExpression {
+             val e = expression; val f = e.symbol.owner; val fq = e.fq()
+-            if (e.specCall() != null) { inLoop(null) { e.lambda().transformChildrenVoid(this) }; return e }
++            if (e.specCall() != null) { val before = inClause; inClause = true; try { inLoop(null) { e.lambda().transformChildrenVoid(this) } } finally { inClause = before }; return e }
+             // The message of a check that always succeeds.
+             if ((fq == "kotlin.require" || fq == "kotlin.check") && e.arguments.size == 2) e.arguments[1] = null
+             val invoked = e.isInvoke()
+@@ -327,7 +329,11 @@
+         fn.body!!.transformChildrenVoid(object : IrElementTransformerVoid() {
+             /** `a.b.c` for an object a from outside, as long as all of these are `val`s. */
+             private fun path(x: IrExpression?): List<Any>? = when {
+-                x is IrGetValue && x.symbol !in own && core.isMutable(x.type) -> listOf(x.symbol)
++                x is IrGetValue && x.symbol !in own && core.isMutable(x.type) -> {
++                    // Trial (F43): the JVM finds the object behind a `var` when the lambda runs, not where it is written. In a clause both are the same moment.
++                    if (!inClause && (x.symbol.owner as? IrVariable)?.isVar == true) fail(x, can + "it cannot use '${name(x.symbol)}', which is a 'var'; copy it into a 'val' first")
++                    listOf(x.symbol)
++                }
+                 x is IrCall -> core.property(x)?.takeIf { !core.isSetter(x) }?.let { p -> path(x.arguments[0])?.let { before ->
+                     if (p.isVar) fail(x, can + "of '${name(before[0] as IrValueSymbol)}' it can only use what never changes, and '${p.name}' is a 'var'; read it into a 'val' first")
+                     before + p } }
+diff -ruN a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt
+--- a/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt	2027-01-01 02:55:30
++++ b/korrekt-gradle/tooling/korrekt-frontend/src/main/kotlin/korrekt/frontend/Library.kt	2027-01-01 09:20:51
+@@ -32,6 +32,11 @@
+ import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
+ import org.jetbrains.kotlin.ir.util.parentAsClass
+ import org.jetbrains.kotlin.ir.util.isFromJava
++import org.jetbrains.kotlin.ir.declarations.IrProperty
++import org.jetbrains.kotlin.load.kotlin.JvmPackagePartSource
++import org.jetbrains.kotlin.load.kotlin.KotlinJvmBinarySourceElement
++import org.jetbrains.kotlin.name.ClassId
++import org.jetbrains.kotlin.name.FqName
+ 
+ /**
+  * Where a declaration of a library is declared: its package, `/`, and its names inside of the package, such as `kotlin/Int.plus` or
+@@ -55,7 +60,43 @@
+ /** Packages whose names mean something to the translation, or to the stages before it. */
+ private val meaningful = listOf("kotlin" to "Kotlin's library", "korrekt" to "korrekt")
+ 
++/** Trial (F44): for each of these packages, a class of its library that is written into every compiled core. Where its class file is, the library is. */
++private val anchors = mapOf("kotlin" to "kotlin.Metadata", "korrekt" to "korrekt.BrokenPromise")
++
+ /**
++ * The place on the class path of the class file that declares this declaration of a library: the jar, or the directory with the
++ * classes. Null if no class file declares it: for what the compiler has built in, for a declaration of the sources, and for every
++ * declaration when the target is no JVM.
++ */
++private fun IrDeclaration.place(): String? {
++    var top = this
++    while (true) top = top.parent as? IrClass ?: break
++    val file = when (top) {
++        is IrClass -> (top.source as? KotlinJvmBinarySourceElement)?.binaryClass
++        is IrSimpleFunction -> ((top.containerSource ?: top.correspondingPropertySymbol?.owner?.containerSource) as? JvmPackagePartSource)?.knownJvmBinaryClass
++        is IrProperty -> (top.containerSource as? JvmPackagePartSource)?.knownJvmBinaryClass
++        else -> null
++    } ?: return null
++    val inside = file.classId.let { id -> (id.packageFqName.pathSegments().map { it.asString() } + id.relativeClassName.asString().replace('.', '$')).joinToString("/") + ".class" }
++    return file.location.removeSuffix(inside).removeSuffix("/").removeSuffix("!")
++}
++
++/**
++ * Where the libraries of [meaningful] are. A package says nothing about who wrote a declaration: another module of the build, or
++ * any jar, can declare a function in the package `korrekt`, and with `-Xallow-kotlin-package` one in the package `kotlin`. So a
++ * declaration with such a name has to come from the place where the [anchors] class of its package is.
++ */
++private class Places(run: Run) {
++    private val real = anchors.mapValues { (_, name) -> run[MODULE].context.finderForBuiltins().findClass(ClassId.topLevel(FqName(name)))?.owner?.place() }
++
++    /** For a declaration of a library in the package [pack] that has its class file somewhere else: where it is, and where the library is. */
++    fun elsewhere(d: IrDeclaration, pack: String): String? {
++        val place = d.place() ?: return null; val library = real.getValue(pack)
++        return if (place == library) null else "it is declared in $place, and ${if (library == null) "no class path has ${anchors.getValue(pack)}" else "${anchors.getValue(pack)} is in $library"}"
++    }
++}
++
++/**
+  * Refuses every call in the core that only looks like a call of Kotlin's library or of korrekt.
+  *
+  * The frontend and the translation recognise what they know by the full name of what is called (`kotlin.run`, `kotlin.require`,
+@@ -69,6 +110,7 @@
+  * of a name (how it ends, what it contains, the name without its package) is also the part of a name of the program.
+  */
+ fun libraryNamesAreReal(core: Core, run: Run) {
++    val places = Places(run)
+     for (file in core.files) for (call in elements(file).filterIsInstance<IrCall>()) run.guard(core, file) {
+         val name = call.fq(); val declared = call.symbol.owner.library()?.substringBefore('/')
+         fun inside(pack: String) = declared == pack || declared?.startsWith("$pack.") == true
+@@ -83,14 +125,18 @@
+         meaningful.firstOrNull { (pack, _) -> name.startsWith("$pack.") && !inside(pack) }?.let { (_, whose) ->
+             fail(call, "$name here is not the one of $whose: a declaration that only has that name is not supported")
+         }
++        // And it is that library, not another one with a package of that name.
++        meaningful.firstOrNull { (pack, _) -> name.startsWith("$pack.") }?.let { (pack, whose) ->
++            places.elsewhere(call.symbol.owner, pack)?.let { fail(call, "$name here is not the one of $whose: $it; a declaration that only has that name is not supported") }
++        }
+         if (call.isInvoke() && !inside("kotlin")) fail(call, "a function named invoke whose first argument is a function is not supported: it looks like the call of that function")
+     }
+     // Trial (F34): the same for what the core names without calling it. One error for each such declaration of a file, where the
+     // file names it first.
+     for (file in core.files) {
+         val all = elements(file); val told = HashSet<IrDeclaration>()
+-        if (run.failed && all.any { it is IrCall && it.symbol.owner.pretends() != null }) continue
+-        for (e in all) for (d in named(e)) if (d !in told) d.pretends()?.let { (name, whose) ->
++        if (run.failed && all.any { it is IrCall && it.symbol.owner.pretends(places) != null }) continue
++        for (e in all) for (d in named(e)) if (d !in told) d.pretends(places)?.let { (name, whose) ->
+             told += d; run.guard(core, file) { fail(e, "$name here is not the one of $whose: a declaration that only has that name is not supported") }
+         }
+     }
+@@ -134,10 +180,10 @@
+  * For a declaration whose full name begins with a package that means something, and that no library declares in a package of that
+  * name, or that Java declares: its full name, and whose it only seems to be. Null for every other declaration.
+  */
+-private fun IrDeclaration.pretends(): Pair<String, String>? {
++private fun IrDeclaration.pretends(places: Places): Pair<String, String>? {
+     val name = (this as? IrDeclarationWithName)?.fqNameWhenAvailable?.asString() ?: return null
+     val declared = library()?.substringBefore('/')
+-    return meaningful.firstOrNull { (pack, _) -> name.startsWith("$pack.") && (isFromJava() || !(declared == pack || declared?.startsWith("$pack.") == true)) }?.let { (_, whose) -> name to whose }
++    return meaningful.firstOrNull { (pack, _) -> name.startsWith("$pack.") && (isFromJava() || !(declared == pack || declared?.startsWith("$pack.") == true) || places.elsewhere(this, pack) != null) }?.let { (_, whose) -> name to whose }
+ }
+ 
+ /**
+diff -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2027-01-01 03:52:21
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-translator/src/main/kotlin/korrekt/lean/translator/Functions.kt	2027-01-01 09:37:14
+@@ -231,7 +231,7 @@
+         val own = ownClass(p.root)
+         if (own != null) { // `this.f` while the object is being created: the value that `f` was just given
+             val f = p.path.firstOrNull() ?: fail(at, "'this' cannot be used before the object is complete")
+-            return read(ownField(f), fieldType(own.defaultType, f), p.path.drop(1), at, out)
++            return read(ownField(f, at), fieldType(own.defaultType, f), p.path.drop(1), at, out)
+         }
+         val v = rootNames[p.root] ?: fail(at, "nothing is known about this object here, probably because this code can never be reached; if so, remove it"); val t = rootTypes.getValue(p.root)
+         val known = env.some[p.root.key].takeIf { t.isNullable() && p.path.isNotEmpty() }
+@@ -273,6 +273,11 @@
+         when (s) {
+             is IrVariable -> {
+                 val init = s.initializer ?: fail(s, "variables must be initialised at their declaration")
++                // Trial (C37): a `val` whose value is `error(…)`. For the type Nothing there is no value to name. For another type the line gets the type of the variable: nothing else says it when the variable is never read.
++                if (init is IrCall && init.fq() == "kotlin.error") {
++                    if (s.type.isNothing()) return stmt(init, out, env)
++                    if (!s.isVar && !core.isMutable(s.type)) { val n = fresh(s.name.asString()); names[s.symbol] = n; out.line("let $n : ${ty(s.type, s)} ← ${impossible(init, init.symbol.owner.name.asString(), out)}"); lastTemp = ""; return env }
++                }
+                 if (s in flow.names) { refer(init, out, env); return env }
+                 if (init is IrGetValue && !s.isVar && !core.isMutable(s.type) && immutable(init.symbol) && init.type == s.type) { alias[s.symbol] = init.symbol; return env }
+                 val v = snapshots(init) { expr(init, out, env, s.type) }
+@@ -382,7 +387,10 @@
+ 
+     private fun returning(e: IrExpression, out: Out, env: Env) {
+         when {
+-            e is IrWhen && e.origin != IrStatementOrigin.ANDAND && e.origin != IrStatementOrigin.OROR -> branches(e.branches, out, out, env) { x, o, en -> returning(x, o, en) }
++            e is IrWhen && e.origin != IrStatementOrigin.ANDAND && e.origin != IrStatementOrigin.OROR -> branches(e.branches, out, out, env) { x, o, en ->
++                // Trial (F48): `return (x ?: return 1)` where Kotlin takes x for null.
++                if (e.type.isNothing() && !diverges(x)) { scope { stmt(x, o, en) }; o.line("Kt.unreachable ${loc(x, "a value that cannot exist")}") } else returning(x, o, en)
++            }
+             e is IrContainerExpression && e.statements.isNotEmpty() -> {
+                 var en = env
+                 for (x in e.statements.dropLast(1)) en = stmt(x, out, en)
+@@ -483,10 +491,15 @@
+     private fun nameOf(v: IrGetValue, at: IrElement) = nameOf(v.symbol, at)
+ 
+     /** `let t ← if/match ...` */
+-    private fun valueOf(bs: List<IrBranch>, out: Out, env: Env, expected: IrType): String {
++    private fun valueOf(bs: List<IrBranch>, out: Out, env: Env, expected: IrType, never: Boolean = false): String {
+         val c = out.child()
+         // Trial (C33): a variable of a branch ends with the branch, like in the statement form (`body`).
+-        branches(bs, out, c, env) { e, o, en -> scope { if (diverges(e)) { stmt(e, o, en) } else o.line("pure ${expr(e, o, en, expected)}") } }
++        branches(bs, out, c, env) { e, o, en -> scope {
++            if (diverges(e)) { stmt(e, o, en) }
++            // Trial (F48): `x ?: return 1` where Kotlin takes x for null. The `when` has the type Nothing, and the branch with the value of x has to be shown to be dead.
++            else if (never) { stmt(e, o, en); val u = fresh("u"); val want = if (expected.isNothing() || expected.isUnit()) "" else " : ${ty(expected, e)}"; o.line("let $u$want ← Kt.unreachable ${loc(e, "a value that cannot exist")}"); o.line("pure $u") }
++            else o.line("pure ${expr(e, o, en, expected)}")
++        } }
+         val t = fresh("t"); out.line("let $t ←"); out.add(c); lastTemp = ""
+         return t
+     }
+@@ -513,7 +526,7 @@
+             if (scratch.lines.isEmpty()) return "($l ${if (and) "∧" else "∨"} $r)"
+             // Start again, with the right side in a branch of its own. What the left side does must not be there twice.
+             used.clear(); used += keep; while (out.lines.size > before) out.lines.removeAt(out.lines.lastIndex); out.checked.clear(); out.checked += checked
+-            return valueOf(e.branches, out, env, e.type) + " = true"
++            return valueOf(e.branches, out, env, e.type, never = e.type.isNothing()) + " = true"
+         }
+         if (e is IrTypeOperatorCall && e.operator == IrTypeOperator.INSTANCEOF) return instance(e, expr(e.argument, out, env, e.argument.type)) + " = true"
+         if (e is IrTypeOperatorCall && e.operator == IrTypeOperator.NOT_INSTANCEOF) return instance(e, expr(e.argument, out, env, e.argument.type)) + " = false"
+@@ -625,7 +638,7 @@
+                 val scratch = out.scratch(); val keep = HashSet(used)
+                 val c = scope { cond(e, scratch, env) }
+                 if (scratch.lines.isEmpty()) "(decide $c)" else { used.clear(); used += keep; valueOf(e.branches, out, env, e.type) }
+-            } else valueOf(e.branches, out, env, expected)
++            } else valueOf(e.branches, out, env, expected, never = e.type.isNothing())
+             is IrContainerExpression -> {
+                 var en = env
+                 for (s in e.statements.dropLast(1)) en = stmt(s, out, en)
+@@ -738,11 +751,15 @@
+     /** In `init` blocks and initial values, a property of `this` is the value it was just given. */
+     private fun isOwnValue(e: IrExpression) = e is IrGetValue && ownClass(Root(e.symbol)) != null
+     private fun ownClass(r: Root): IrClass? = (beginning.keys + listOfNotNull((fn as? IrConstructor)?.parentAsClass)).firstOrNull { it.thisReceiver?.symbol == r.key }
+-    private fun ownField(name: String) = beginning.values.lastOrNull()?.let { it[name] } ?: params.first { it.name == name }.lean
++    /** Trial (C36): a message where there was an exception. */
++    private fun ownField(name: String, at: IrElement): String {
++        beginning.entries.lastOrNull()?.let { (k, values) -> return values[name] ?: fail(at, "property $name of ${k.name} is read before it has a value") }
++        return params.firstOrNull { it.name == name }?.lean ?: fail(at, "property $name is read before it has a value")
++    }
+ 
+     /** How to read the fields of [recv], which has the static type [k] here. */
+     private fun fieldsOf(recv: IrExpression, k: IrClass, at: IrExpression, out: Out, env: Env): (String) -> String {
+-        if (isOwnValue(recv)) return { ownField(it) }
++        if (isOwnValue(recv)) return { ownField(it, at) }
+         val r = core.root(k) ?: return expr(recv, out, env, recv.type.nonNull()).let { x -> { "$x.${lid(it)}" } }
+         val value = generateSequence(recv) { (it as? IrTypeOperatorCall)?.takeIf { t -> t.operator == IrTypeOperator.IMPLICIT_CAST }?.argument }.last()
+         (value as? IrGetValue)?.let { env.views[canon(it.symbol)] }?.takeIf { it.first == k }?.let { view -> return { view.second.getValue(it) } }
+@@ -810,7 +827,7 @@
+         val measure = spec.singleOrNull { it.fq() == DSL + "decreases" }?.let { atLoopHead { measure(it.lambda().single()) } }
+             ?: extra?.first ?: fail(l, "every loop in the core needs a 'decreases { }' measure")
+         val left = loopResult?.let { "done = true → $it = none" } ?: "done = true"
+-        val exit = if (exitFact) listOf("($left → ${extra?.second ?: atLoopHead { prop(l.condition, false) }})") else emptyList()
++        val exit = if (exitFact) listOf("($left → ${extra?.second ?: /* Trial (R09): a condition that never has a value */ if (l.condition.type.isNothing()) "False" else atLoopHead { prop(l.condition, false) }})") else emptyList()
+         val returned = loopResult?.let { r ->
+             val v = fresh("r"); listOf("($r = none ∨ done = true)") + ensures(v).map { "(∀ $v, $r = some $v → $it)" }
+         } ?: emptyList()
+@@ -825,15 +842,16 @@
+     private fun forLoop(s: IrContainerExpression, out: Out, env: Env) {
+         val range = ((s.statements[0] as IrVariable).initializer as? IrCall)?.arguments?.get(0) as? IrCall
+         val l = s.statements[1] as IrWhileLoop
+-        if (range == null || range.fq() !in setOf("kotlin.ranges.until", "kotlin.Int.rangeUntil") || !range.arguments[0]!!.type.isInt() || !range.arguments[1]!!.type.isInt() || range.type.classFqName?.asString() != "kotlin.ranges.IntRange") fail(s, "for loops are supported over 'a until b' / 'a..<b' with Int bounds only")
++        if (range == null || range.fq() !in setOf("kotlin.ranges.until", "kotlin.Int.rangeUntil") || !range.arguments.take(2).all { it!!.type.isInt() || it.type.isNothing() } || range.type.classFqName?.asString() != "kotlin.ranges.IntRange") fail(s, "for loops are supported over 'a until b' / 'a..<b' with Int bounds only")
+         val body = (l.body as IrContainerExpression).statements
+         val v = body[0] as IrVariable
+         if (!v.type.isInt()) fail(v, "the variable of a for loop must have the type Int")
+         val inner = (body.getOrNull(1) as? IrContainerExpression)?.takeIf { it.origin != IrStatementOrigin.FOR_LOOP && body.size == 2 }?.statements ?: body.drop(1)
+         val hi = fresh("${v.name}_end"); val lo = fresh("${v.name}_start")
+         snapshots(range) {
+-            out.line("let $lo : Int32 := ${expr(range.arguments[0]!!, out, env, range.arguments[0]!!.type)}")
+-            out.line("let $hi : Int32 := ${expr(range.arguments[1]!!, out, env, range.arguments[1]!!.type)}")
++            // Trial (R10): a bound of the type Nothing (`x!!` where Kotlin takes x for null) is a number that nothing gets to.
++            out.line("let $lo : Int32 := ${expr(range.arguments[0]!!, out, env, v.type)}")
++            out.line("let $hi : Int32 := ${expr(range.arguments[1]!!, out, env, v.type)}")
+         }
+         val n = fresh(v.name.asString()); names[v.symbol] = n
+         val from = literal(range.arguments[0]!!) ?: "$lo.toInt"; val to = literal(range.arguments[1]!!) ?: "$hi.toInt"
+@@ -974,7 +992,8 @@
+             is IrContainerExpression -> return block(e) { term(it, k) }
+             is IrGetObjectValue, is IrGetEnumValue -> return k(Raw(raw(e, Out(), Env(), e.type), e.type))
+             is IrTypeOperatorCall -> if (e.operator == IrTypeOperator.IMPLICIT_CAST) return term(e.argument) { t ->
+-                if (e.argument.type.isNullable() && !e.typeOperand.isNullable() && !loopHead) bind("Kt.nn \"\" ${t.s}", e.argument.type.nonNull(), k) else k(t) }
++                fun rest(u: T) = narrowed(e, u)?.let { "($it ∧ ${k(u)})" } ?: k(u)
++                if (e.argument.type.isNullable() && !e.typeOperand.isNullable() && !loopHead) bind("Kt.nn \"\" ${t.s}", e.argument.type.nonNull()) { rest(it) } else rest(t) }
+             is IrConstructorCall -> {
+                 val c = e.symbol.owner.parentAsClass; if (c !in core.classes) fail(e, "constructing ${c.kotlinFqName} in a clause")
+                 val ps = e.symbol.owner.parameters
+@@ -997,6 +1016,8 @@
+                     val outside = before; before = true
+                     return term(e.arguments[0]!!) { t -> before = outside; k(t).also { before = true } }.also { before = outside }
+                 }
++                // Trial (F48): `x!!` of the type Nothing. Kotlin takes x for null, so the clause has no value; then it holds nowhere.
++                if (fq == NOT_NULL && e.type.isNothing()) return "False"
+                 if (fq == NOT_NULL) return if (!e.arguments[0]!!.type.isNullable()) term(e.arguments[0]!!, k) else term(e.arguments[0]!!) { t -> bind("Kt.nn \"\" ${t.s}", e.type, k) }
+                 if (fq.startsWith("kotlin.Int.") || fq.startsWith("kotlin.Long.") || fq == "kotlin.Number.toLong") {
+                     arith[op]?.let { o -> return numTerm(e.arguments[0]!!) { x -> numTerm(e.arguments[1]!!) { y -> k(Num("($x $o $y)")) } } }
+@@ -1010,7 +1031,7 @@
+                 val prop = f.correspondingPropertySymbol?.owner
+                 if (prop != null && f !in core.functions && f.parent in core.classes) {
+                     val c = f.parentAsClass; val r = core.root(c); val fld = lid(prop.name.asString())
+-                    if (isOwnValue(e.arguments[0]!!)) return k(Raw(ownField(prop.name.asString()), prop.getter!!.returnType))
++                    if (isOwnValue(e.arguments[0]!!)) return k(Raw(ownField(prop.name.asString(), e), prop.getter!!.returnType))
+                     return term(e.arguments[0]!!) { o -> present(o) { x ->
+                         if (r == null) k(Raw("${x.s}.$fld", prop.getter!!.returnType))
+                         else bind("${model.name(r)}.as${lid(c.name.asString())} \"\" ${x.s}", e.type) { v -> k(Raw("${v.s}.$fld", prop.getter!!.returnType)) }
+@@ -1048,6 +1069,16 @@
+         fail(e, "this expression is not supported in a contract clause")
+     }
+ 
++    /** Trial (F37): what a cast in a clause says about the value. The compiler also writes one where it believes a `contract { }`, which nobody checks. */
++    private fun narrowed(e: IrTypeOperatorCall, t: T): String? {
++        if (t !is Raw) return null
++        if (e.typeOperand.isNullableNothing()) return if (t.type.isNullable() && !t.type.isNullableNothing()) "${t.s} = none" else null
++        val k = e.typeOperand.classOrNull?.owner ?: return null; val r = core.root(k) ?: return null
++        if (k == r || t.type.classOrNull?.owner == k) return null
++        val test = { v: String -> "${model.name(r)}.is${lid(k.name.asString())} $v = true" }
++        return if (t.type.isNullable()) "(match ${t.s} with | none => True | some narrowed_v => ${test("narrowed_v")})" else test(t.s)
++    }
++
+     private fun measure(e: IrExpression): String {
+         if (e is IrTypeOperatorCall && e.operator == IrTypeOperator.IMPLICIT_CAST) return measure(e.argument)
+         if (numeric(e.type)) {
+diff -ruN a/korrekt-gradle/tooling/korrekt-pipeline/src/main/kotlin/korrekt/pipeline/Settings.kt b/korrekt-gradle/tooling/korrekt-pipeline/src/main/kotlin/korrekt/pipeline/Settings.kt
+--- a/korrekt-gradle/tooling/korrekt-pipeline/src/main/kotlin/korrekt/pipeline/Settings.kt	2026-12-30 17:35:55
++++ b/korrekt-gradle/tooling/korrekt-pipeline/src/main/kotlin/korrekt/pipeline/Settings.kt	2027-01-01 09:20:51
+@@ -22,7 +22,8 @@
+     val verify = values["verify"] != "false"
+     val onlyUsers = values["check"] == "users"
+     val reuse = values["reuse"] != "false"
+-    val timeout = values["timeout"]?.toLong() ?: 300
++    /** Trial (C38): seconds for the proofs of one compilation. Read first where a wrong value can be reported. */
++    val timeout: Long by lazy { values["timeout"]?.let { it.toLongOrNull()?.takeIf { s -> s > 0 } ?: throw Misconfigured("the option 'timeout' needs a number of seconds above 0, not '$it'") } ?: 300 }
+     val dump = values["dump"]?.let { File(it) }
+     val parallel = values["parallel"] != "false"
+     val trace = values["trace"]?.let { File(it).absoluteFile }
+diff -ruN a/korrekt-gradle/tooling/korrekt-subset/src/main/kotlin/korrekt/subset/Checks.kt b/korrekt-gradle/tooling/korrekt-subset/src/main/kotlin/korrekt/subset/Checks.kt
+--- a/korrekt-gradle/tooling/korrekt-subset/src/main/kotlin/korrekt/subset/Checks.kt	2026-12-30 17:35:55
++++ b/korrekt-gradle/tooling/korrekt-subset/src/main/kotlin/korrekt/subset/Checks.kt	2027-01-01 09:20:51
+@@ -15,6 +15,13 @@
+ import org.jetbrains.kotlin.ir.expressions.IrBlockBody
+ import org.jetbrains.kotlin.ir.expressions.IrDeclarationReference
+ import org.jetbrains.kotlin.ir.types.IrType
++import org.jetbrains.kotlin.ir.types.classOrNull
++import org.jetbrains.kotlin.ir.types.isBoolean
++import org.jetbrains.kotlin.ir.types.isInt
++import org.jetbrains.kotlin.ir.types.isLong
++import org.jetbrains.kotlin.ir.types.isMarkedNullable
++import org.jetbrains.kotlin.ir.types.isUnit
++import org.jetbrains.kotlin.name.FqName
+ import org.jetbrains.kotlin.ir.util.functions
+ import org.jetbrains.kotlin.ir.util.hasAnnotation
+ import org.jetbrains.kotlin.ir.util.primaryConstructor
+@@ -52,6 +59,8 @@
+     }
+ }
+ 
++private val JVM_FIELD = FqName("kotlin.jvm.JvmField")
++
+ /** With `boundary=total`: code outside of the core cannot break what is proved about it. */
+ class BoundaryCheck : Step {
+     override val name = "boundary"
+@@ -113,6 +122,19 @@
+             for (p in core.properties(c)) p.getter?.takeIf { asks(it.returnType) && exposed(it) }?.let { fail(p, "${outside(it, "property ${c.name}.${p.name}")} $asking") }
+             for (p in core.properties(c)) p.setter?.takeIf { p.backingField!!.type.isFunctionType() && exposed(it) }?.let { fail(p, "code outside of the core could assign a function that is not verified to '${p.name}'; add 'internal set' or 'private set'") }
+         }
++        // Trial (F46): a `var` with '@JvmField' is a public field of its class, and Java assigns it without the setter.
++        for (c in core.classes) guard(core.fileOf(c)) {
++            core.properties(c).firstOrNull { p -> p.isVar && (p.hasAnnotation(JVM_FIELD) || p.backingField?.hasAnnotation(JVM_FIELD) == true) }?.let { p ->
++                fail(p, "the 'var' ${p.name} has '@JvmField': it is a public field of its class then, which Java assigns without the setter, so a null where the type has none, or a value that an init check forbids, gets into the object; remove '@JvmField', or make it a 'val'")
++            }
++        }
++        // Trial (F47): what a '@Trusted' function returns is taken for what its type says, and a lambda of Java can return null there. Only for these types the class file checks the result itself.
++        fun checked(t: IrType?) = t != null && (t.isMarkedNullable() || t.isInt() || t.isLong() || t.isBoolean() || t.isUnit() || t.classOrNull?.owner?.isValue == true)
++        for (f in core.functions + core.classes.mapNotNull { it.primaryConstructor }) guard(core.fileOf(f)) {
++            f.parameters.firstOrNull { p -> p.hasAnnotation(TRUSTED) && p.type.isFunctionType() && !checked(p.type.arguments().lastOrNull()) }?.let { p ->
++                fail(p, "the '@Trusted' function ${p.name} returns ${p.type.arguments().lastOrNull()?.render() ?: "a type that is not known"}: a lambda of Java can return null there although the type has none, and nothing checks its result; let it return Int, Long, Boolean, a value class, Unit or a type with '?'")
++            }
++        }
+         for (c in core.classes) if (core.isMutable(c)) guard(core.fileOf(c)) {
+             val con = c.primaryConstructor!!
+             if (exposed(con)) con.parameters.firstOrNull { core.isMutable(it.type) }?.let { fail(it, "${outside(con, "constructor of ${c.name}")} takes over a mutable object, but $why; make the constructor internal") }
+diff -ruN a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt
+--- a/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt	2027-01-01 03:02:41
++++ b/korrekt-gradle/tooling/korrekt-lean/korrekt-lean-checker/src/main/kotlin/korrekt/lean/checker/LeanChecker.kt	2027-01-01 09:50:51
+@@ -45,9 +45,12 @@
+         // Everything the verdict depends on. Targets of one module share their claims, so the second one finds the result here.
+         val key = sha256(listOf(claims.definitions) + contracts.flatMap { listOf(it.name, it.auto, it.check) } + proofFiles.flatMap { listOf(it.module, it.text) } + lean.identity)
+         val proved = File(options.cache, "proved/$key.txt")
+-        locked(File(options.cache, "proved/$key.lock")) {
+-            if (options.reuse && proved.exists()) proved.readText().replaceFirst("\n", ", result reused\n")
+-            else prove()?.also { proved.writeText(it) }
++        // Trial (F49): one run at a time in a work directory. The lock is next to the directory, because what is in it is deleted.
++        locked(File(work.path + ".lock")) {
++            locked(File(options.cache, "proved/$key.lock")) {
++                if (options.reuse && proved.exists()) proved.readText().replaceFirst("\n", ", result reused\n")
++                else prove()?.also { proved.writeText(it) }
++            }
+         }
+     } catch (e: LeanFailure) { build.error(e.message!!); null }
+ 
