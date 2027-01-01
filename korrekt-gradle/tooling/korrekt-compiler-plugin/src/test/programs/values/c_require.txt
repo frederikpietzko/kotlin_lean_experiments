@@ -1,0 +1,2 @@
+c_require.kt:11:65: error: [korrekt] outside the strict core: call to kotlin.requireNotNull, which is not a core function
+c_require.kt:12:65: error: [korrekt] outside the strict core: call to kotlin.checkNotNull, which is not a core function

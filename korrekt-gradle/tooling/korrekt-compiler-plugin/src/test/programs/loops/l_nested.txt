@@ -1,0 +1,3 @@
+l_nested.kt:29:25: error: [korrekt] cannot prove in gridZero: ensures of gridZero
+l_nested.kt:57:45: error: [korrekt] cannot prove in nestedForgets: invariant
+l_nested.kt:96:25: error: [korrekt] cannot prove in findPairWrong: ensures of findPairWrong

@@ -1,0 +1,7 @@
+c_machine.kt:8:49: error: [korrekt] cannot prove in argOverF: ensures of argOverF
+c_machine.kt:12:52: error: [korrekt] cannot prove in negArgOverF: ensures of negArgOverF
+c_machine.kt:13:50: error: [korrekt] cannot prove in longArgF: ensures of longArgF
+c_machine.kt:15:53: error: [korrekt] cannot prove in boolArgOverF: ensures of boolArgOverF
+c_machine.kt:16:56: error: [korrekt] cannot prove in boolArgOverNegF: ensures of boolArgOverNegF
+c_machine.kt:18:55: error: [korrekt] cannot prove in eqMixF: ensures of eqMixF
+c_machine.kt:19:47: error: [korrekt] cannot prove in minusF: ensures of minusF

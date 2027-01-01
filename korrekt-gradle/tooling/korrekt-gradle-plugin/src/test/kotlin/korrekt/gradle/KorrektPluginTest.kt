@@ -4,7 +4,9 @@ import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -180,8 +182,8 @@ class KorrektPluginTest {
 
     /** The parts of the compiler plugin can be exchanged. How they are written is in the tests of the compiler plugin; here is how a build gets them. */
     @Test fun `takes translators and checkers from the class path of the compiler plugin`() {
-        gradle("compileKotlin", "-Pkorrekt.translator=viper").buildAndFail().shows("there is no translator 'viper'; on the class path of the plugin are: lean")
-        gradle("compileKotlin", "-Pkorrekt.checker=count").buildAndFail().shows("there is no checker 'count'; on the class path of the plugin are: lean")
+        gradle("compileKotlin", "-Pkorrekt.translator=rocq").buildAndFail().shows("there is no translator 'rocq'; on the class path of the plugin are: lean, viper")
+        gradle("compileKotlin", "-Pkorrekt.checker=count").buildAndFail().shows("there is no checker 'count'; on the class path of the plugin are: lean, viper")
 
         file("settings.gradle.kts", File(dir, "settings.gradle.kts").readText() + "\ninclude(\"second\")")
         file("second/build.gradle.kts", """
@@ -227,6 +229,116 @@ class KorrektPluginTest {
         for (machine in listOf("darwin", "darwin_aarch64", "linux", "linux_aarch64"))
             file("home/tools/lean-4.37.1-$machine/bin/lean", "#!/bin/sh\necho 'Lean (version 0.0.0, a test)'").setExecutable(true)
         offline.buildAndFail().shows("korrekt needs Lean 4.37.1, but $home/tools/lean-4.37.1-", " has: Lean (version 0.0.0, a test)")
+    }
+
+    /** This machine as a new one: no Lean and no Viper tools that a build could find by itself. */
+    private val bare: Map<String, String> get() = System.getenv() - "LEAN_HOME" - "VIPER_HOME" +
+        ("PATH" to System.getenv("PATH").split(File.pathSeparator).filter { !File(it, "lean").exists() }.joinToString(File.pathSeparator))
+
+    /**
+     * A translator that writes Viper problems, on the class path of the compiler plugin. It writes the same problem for every core: one
+     * claim about `half`. So these tests say how a build gets the Viper tools, and nothing about the translation to Viper.
+     */
+    private fun fixedTranslator() {
+        file("settings.gradle.kts", File(dir, "settings.gradle.kts").readText() + "\ninclude(\"second\")")
+        file("second/build.gradle.kts", """
+            plugins { kotlin("jvm") }
+            dependencies {
+                compileOnly("dev.korrekt:korrekt-frontend:${System.getProperty("korrekt.version")}")
+                compileOnly("dev.korrekt:korrekt-viper:${System.getProperty("korrekt.version")}")
+                compileOnly("org.jetbrains.kotlin:kotlin-compiler-embeddable:$kotlin")
+            }
+        """)
+        // The Viper names have dollar signs, written as \u0024 here.
+        file("second/src/main/kotlin/second/Fixed.kt", """
+            package second
+            import korrekt.frontend.*
+            import korrekt.pipeline.*
+            import korrekt.viper.*
+            import org.jetbrains.kotlin.ir.declarations.path
+
+            class Fixed : Translator {
+                override val name = "fixed"
+                override val format = ViperProblem.FORMAT
+                override fun translation(core: Core) = object : Translation {
+                    override fun problem(program: Program, run: Run): Problem {
+                        val file = core.files.first { it.path.endsWith("A.kt") }
+                        val proof = "half\u0024\u0024proof"; val chosen = "c\u00241"
+                        val text = listOf(
+                            "method sanity\u0024() {", "  assert false", "}",
+                            "method " + proof + "(x: Int) returns (r: Int)", "  requires x >= 0", "{", "  r := x / 2", "  var " + chosen + ": Bool",
+                            "  if (" + chosen + ") { assert 0 <= r && r <= x   // A.kt:6:5 ensures of half", "    inhale false }", "}",
+                        ).joinToString("") { it + "\n" }
+                        return ViperProblem(text, listOf(ViperFunction(proof, "demo.half", file.path, 4, 4, 11)), listOf(ViperCheck(9, "A.kt", 6, 5, "ensures of half", 0)), 2,
+                            core.files.map { ViperSource(it.path, core.label(it)) })
+                    }
+                }
+            }
+        """)
+        file("second/src/main/resources/META-INF/services/korrekt.frontend.Translator", "second.Fixed")
+        buildScript("jvm", more = """dependencies { kotlinCompilerPluginClasspath(project(":second")) }""")
+    }
+
+    @Test fun `proves with Viper, with the tools that the build names`() {
+        fixedTranslator()
+        // The property, then VIPER_HOME. A directory that was named is used, whatever is in it.
+        val none = File(dir, "none").apply { mkdirs() }; val other = File(dir, "other").apply { mkdirs() }
+        gradle("compileKotlin", "-Pkorrekt.translator=fixed", "-Pkorrekt.viperHome=$none").buildAndFail().shows("no Viper tools at $none (backends/viperserver.jar is missing)")
+        gradle("compileKotlin", "-Pkorrekt.translator=fixed").withEnvironment(bare + ("VIPER_HOME" to "$other")).buildAndFail().shows("no Viper tools at $other (backends/viperserver.jar is missing)")
+        gradle("compileKotlin", "-Pkorrekt.translator=fixed", "-Pkorrekt.viperHome=$none").withEnvironment(bare + ("VIPER_HOME" to "$other")).buildAndFail().shows("no Viper tools at $none (backends/viperserver.jar is missing)")
+        buildScript("jvm", more = """
+            dependencies { kotlinCompilerPluginClasspath(project(":second")) }
+            korrekt { viperHome = file("other") }
+        """)
+        gradle("compileKotlin", "-Pkorrekt.translator=fixed").withEnvironment(bare).buildAndFail().shows("no Viper tools at ${other.canonicalPath} (backends/viperserver.jar is missing)")
+        buildScript("jvm", more = """dependencies { kotlinCompilerPluginClasspath(project(":second")) }""")
+
+        // The real tools: those of VIPER_HOME, or else the ones that the checker fetches itself.
+        val proved = gradle("korrektVerify", "-Pkorrekt.translator=fixed", "-Pkorrekt.checker=viper")
+        proved.build().shows("korrekt, jvm: 1 functions proved (1 automatically, 0 by hand)", "demo.half")
+        // A proof by hand is a file for Lean. A build that proves with Viper does not read it, and does not run again because of it.
+        file("src/main/kotlin/demo/A.lean", "theorem demo.half.proof : demo.half.Obligation := by\n  sorry")
+        proved.build().run { assertEquals(TaskOutcome.UP_TO_DATE, outcome(":compileKotlin")); shows("1 functions proved") }
+        // Lean would read it: it is not a proof, so the same module is not proved with Lean.
+        gradle("korrektVerify").buildAndFail().shows("A.lean:1:", "declaration uses `sorry`")
+    }
+
+    /** Nobody has to install the Viper tools. How they are fetched is tested with the checker, without a download: here is that the build asks for it. */
+    @Test fun `fetches Viper for a build that proves with Viper, and Lean for one that proves with Lean`() {
+        val system = System.getProperty("os.name").lowercase(); val intel = System.getProperty("os.arch").lowercase() in setOf("x86_64", "amd64")
+        assumeTrue(system.startsWith("mac") || intel && (system.startsWith("linux") || system.startsWith("windows")), "the release of the Viper tools has no archive for this kind of machine")
+        fixedTranslator()
+        val home = File(dir, "home").apply { mkdirs() }
+        // Tools cannot be fetched to this place, so nothing is downloaded here: the compiler gives up before it asks anybody.
+        val nowhere = "${file("taken", "a file, where a directory would have to be")}/tools"
+        val noViper = "korrekt: there is no Viper 26.08 on this machine. If a proof needs it, the compiler fetches it now, once: about 120 MB, and 190 MB unpacked in "
+        val noLean = "korrekt: there is no Lean 4.37.1 on this machine. If a proof needs it, the compiler fetches it now, once: about 1 GB, and 3.5 GB unpacked in "
+        fun viper(vararg more: String) = gradle("compileKotlin", "-Pkorrekt.translator=fixed", "-Pkorrekt.checker=viper", "-Duser.home=$home", *more).withEnvironment(bare)
+
+        viper("-Pkorrekt.tools=$nowhere").buildAndFail().run {
+            shows(noViper + nowhere, "cannot fetch Viper 26.08 from https://github.com/viperproject/viper-ide/releases/download/v.26.08-release/ViperTools", " to $nowhere: ")
+            assertFalse("Lean 4.37.1" in output, output)
+        }
+        // Not in a build that has to do without the internet. It says what is missing, and how to name tools.
+        viper("-Pkorrekt.tools=$home/tools", "--offline").buildAndFail().run {
+            shows("Viper 26.08 is not on this machine, and this build may not download it. Unpack the Viper tools of the release v.26.08", "the Gradle property korrekt.viperHome")
+            assertFalse("there is no Viper" in output, output)
+        }
+        // What is in the directory for fetched tools is what the build runs, without a word.
+        for (machine in listOf("darwin", "darwin_aarch64", "linux", "windows")) File(home, "tools/viper-26.08-$machine").mkdirs()
+        viper("-Pkorrekt.tools=$home/tools").buildAndFail().run {
+            shows("no Viper tools at $home/tools/viper-26.08-", " (backends/viperserver.jar is missing)"); assertFalse("there is no Viper" in output, output)
+        }
+
+        // Whoever proves with Viper hears nothing about Lean, and the build does not even look where Lean is: it is the same build
+        // with another LEAN_HOME. This is the translator 'viper' itself, so the outcome of the compilation is not the subject here.
+        val chosen = gradle("compileKotlin", "-Pkorrekt.translator=viper", "-Duser.home=$home", "-Pkorrekt.tools=$nowhere")
+        chosen.withEnvironment(bare + ("LEAN_HOME" to "$dir/a")).run().run { shows(noViper + nowhere); assertFalse("Lean 4.37.1" in output, output); assertFalse("Reusing configuration cache" in output, output) }
+        chosen.withEnvironment(bare + ("LEAN_HOME" to "$dir/b")).run().run { shows("Reusing configuration cache", noViper + nowhere); assertFalse("Lean 4.37.1" in output, output) }
+        // Whoever proves with Lean hears about Lean, and nothing about Viper. For this build, another LEAN_HOME is another build.
+        val lean = gradle("compileKotlin", "-Duser.home=$home", "-Pkorrekt.tools=$nowhere")
+        lean.withEnvironment(bare).buildAndFail().run { shows(noLean + nowhere, "cannot fetch Lean 4.37.1 from "); assertFalse("Viper" in output, output) }
+        lean.withEnvironment(bare + ("LEAN_HOME" to "$dir/a")).buildAndFail().run { shows("no Lean installation at", "environment variable 'LEAN_HOME' has changed"); assertFalse("there is no Lean" in output, output) }
     }
 
     @Test fun `explains a wrong setup`() {

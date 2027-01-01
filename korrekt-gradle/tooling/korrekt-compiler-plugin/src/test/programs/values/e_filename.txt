@@ -1,0 +1,5 @@
+name.kt:10:1: error: [korrekt] cannot prove in wrong: obligation
+name.kt:11:1: error: [korrekt] cannot prove in over: obligation
+name.kt:13:1: error: [korrekt] cannot prove in callerFails: obligation
+name.kt:13:1: error: [korrekt] cannot prove in callerFails: obligation
+name.kt:15:1: error: [korrekt] cannot prove in makeFails: obligation

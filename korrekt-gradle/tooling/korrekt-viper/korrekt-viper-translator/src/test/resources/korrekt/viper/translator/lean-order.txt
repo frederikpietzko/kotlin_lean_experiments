@@ -1,0 +1,468 @@
+The order in which the Lean backend reports the open claims of a function, measured on 2026-12-30 (Lean 4.37.1, the runtime Rt.lean of
+that day). OrderTest holds the Viper printer to it. To measure again, put a function into a file of a core package and run
+    python3 .claude/skills/korrekt-develop/scripts/lab.py prove FILE.kt
+
+What was found:
+- Lean's goals come way by way: at a branch the first side with all the code behind the branch up to the end of the function, then the
+  other side with that code once more. A claim is listed once for each way on which it stays open. (Lean's own output for someA below:
+  13:13, 17:12, 15:13, 17:12.)
+- A loop: the code in front of it and its invariant on entry, then the code behind the loop, then one round, the checks of its condition
+  first. Of two loops in a row the round of the second one comes first. A round in a round comes after the rest of the outer round.
+- The Lean checker shows the first four goals of a function, repeated claims included.
+- The Kotlin compiler shows messages with one place next to each other, at the position of the first of them. So 13:13, 17:12, 15:13,
+  17:12 is shown as 13:13, 17:12, 17:12, 15:13. That happens to the messages of every backend.
+- A check that fails is known afterwards on its way (an overflow, for example). If it can never hold, everything behind it on that way
+  is proved, and a claim behind it is first listed on a later way (ifElseAfter and nestedIf in P.kt).
+
+Below: each file, and under it the messages in the order in which the compiler showed them, each with what Lean knew at that goal.
+====================================================================================================
+O.kt
+====================================================================================================
+package x.core
+import korrekt.*
+
+/**
+ * In which order does the Lean backend report the goals of a function with more than one loop? Each function has checks that fail at
+ * known places; the order of the errors of one function is the order of its goals.
+ */
+
+/** Two loops in a row. Fails: the ensures clause (behind both loops), `j <= 6` after a round of the second loop, `i <= 5` after a round of the first. */
+fun twoLoops(n: Int): Int {
+    requires { 0 <= n && n <= 100 }
+    ensures { r: Int -> r == 7 }
+    var i = 0
+    while (i < n) {
+        invariant { 0 <= i && i <= n && i <= 5 }
+        decreases { n - i }
+        i++
+    }
+    var j = 0
+    while (j < n) {
+        invariant { 0 <= j && j <= n && j <= 6 }
+        decreases { n - j }
+        j++
+    }
+    return i + j
+}
+
+/** A loop in a loop. Fails: `i <= 5` after a round of the outer loop (the rest of the outer round), `j <= 6` after a round of the inner loop. */
+fun nested(n: Int): Int {
+    requires { 0 <= n && n <= 100 }
+    var i = 0
+    while (i < n) {
+        invariant { 0 <= i && i <= n && i <= 5 }
+        decreases { n - i }
+        var j = 0
+        while (j < n) {
+            invariant { 0 <= j && j <= n && j <= 6 }
+            decreases { n - j }
+            j++
+        }
+        i++
+    }
+    return i
+}
+
+/** A loop in the first branch, a failing check in the second. Fails: `i <= 5` after a round, the overflow in the else branch. */
+fun loopInThen(n: Int, c: Boolean): Int {
+    requires { 0 <= n && n <= 100 }
+    var i = 0
+    if (c) {
+        while (i < n) {
+            invariant { 0 <= i && i <= n && i <= 5 }
+            decreases { n - i }
+            i++
+        }
+    } else {
+        i = n + 2147483647
+    }
+    return i
+}
+
+/** A loop in a branch, a failing check behind the branch. Fails: `i <= 5` after a round, the overflow behind the if. */
+fun loopThenAfter(n: Int, c: Boolean): Int {
+    requires { 0 <= n && n <= 100 }
+    var i = 0
+    if (c) {
+        while (i < n) {
+            invariant { 0 <= i && i <= n && i <= 5 }
+            decreases { n - i }
+            i++
+        }
+    }
+    return i + 2147483647
+}
+
+/** One loop, for comparison with what is known. Fails: the ensures clause, then `i <= 5` after a round. */
+fun oneLoop(n: Int): Int {
+    requires { 0 <= n && n <= 100 }
+    ensures { r: Int -> r == 7 }
+    var i = 0
+    while (i < n) {
+        invariant { 0 <= i && i <= n && i <= 5 }
+        decreases { n - i }
+        i++
+    }
+    return i
+}
+
+---------------------------------------- what was reported for O.kt
+O.kt:12:25  cannot prove in twoLoops: ensures of twoLoops
+      given: (0 ≤ n) ∧ (n ≤ 100); a = i + j; (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i); (0 ≤ j) ∧ (j ≤ n) ∧ (j ≤ 6) ∧ (True → n ≤ j)
+O.kt:15:41  cannot prove in twoLoops: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+O.kt:33:41  cannot prove in nested: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1; (0 ≤ j) ∧ (j ≤ n) ∧ (j ≤ 6) ∧ (True → n ≤ j)
+O.kt:37:45  cannot prove in nested: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; at the start of a round: ( (0 ≤ j) ∧ (j ≤ n) ∧ (j ≤ 6) ∧ (false = true → n ≤ j)); j
+O.kt:52:45  cannot prove in loopInThen: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); c = true; at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+O.kt:57:13  cannot prove in loopInThen: overflow
+      given: (0 ≤ n) ∧ (n ≤ 100); ¬c = true
+O.kt:73:12  cannot prove in loopThenAfter: overflow
+      given: (0 ≤ n) ∧ (n ≤ 100); c = true; (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i)
+O.kt:68:45  cannot prove in loopThenAfter: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); c = true; at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+O.kt:79:25  cannot prove in oneLoop: ensures of oneLoop
+      given: (0 ≤ n) ∧ (n ≤ 100); (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i)
+O.kt:82:41  cannot prove in oneLoop: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+
+====================================================================================================
+P.kt
+====================================================================================================
+package x.core
+import korrekt.*
+
+/**
+ * Second round of the question in O.kt: in which order does the Lean backend report the goals of a function? Here with branches, with a
+ * return in a branch, and with two loops whose rounds really both fail.
+ */
+
+/** Two loops in a row over different bounds. Fails: the ensures clause, `i <= 5` after a round of the first loop, `j <= 6` after a round of the second. */
+fun twoLoops(n: Int, m: Int): Int {
+    requires { 0 <= n && n <= 100 && 0 <= m && m <= 100 }
+    ensures { r: Int -> r == 7 }
+    var i = 0
+    while (i < n) {
+        invariant { 0 <= i && i <= n && i <= 5 }
+        decreases { n - i }
+        i++
+    }
+    var j = 0
+    while (j < m) {
+        invariant { 0 <= j && j <= m && j <= 6 }
+        decreases { m - j }
+        j++
+    }
+    return i + j
+}
+
+/** A check in each branch and one behind the branches. Fails: all three overflows (A line 33, B line 35, C line 37). */
+fun ifElseAfter(n: Int, c: Boolean): Int {
+    requires { 1 <= n && n <= 100 }
+    var x = 0
+    if (c) {
+        x = n + 2147483647
+    } else {
+        x = n + 2147483646
+    }
+    return x + 2147483645
+}
+
+/** A return in a branch. Fails: the ensures clause (line 43) for the early return, the overflow behind the branch (line 45). */
+fun earlyReturn(n: Int, c: Boolean): Int {
+    requires { 1 <= n && n <= 100 }
+    ensures { r: Int -> r != 5 }
+    if (c) return 5
+    return n + 2147483647
+}
+
+/** A loop in the second branch. Fails: the overflow in the first branch (line 53), `i <= 5` after a round (line 56), the overflow behind the branches (line 61). */
+fun loopInElse(n: Int, c: Boolean): Int {
+    requires { 1 <= n && n <= 100 }
+    var i = 0
+    if (c) {
+        i = n + 2147483647
+    } else {
+        while (i < n) {
+            invariant { 0 <= i && i <= n && i <= 5 }
+            decreases { n - i }
+            i++
+        }
+    }
+    return i + 2147483646
+}
+
+/** A loop, then branches. Fails: `i <= 5` after a round (line 69), the overflows in the branches (lines 74 and 76). */
+fun loopThenIfElse(n: Int, c: Boolean): Int {
+    requires { 1 <= n && n <= 100 }
+    var i = 0
+    while (i < n) {
+        invariant { 0 <= i && i <= n && i <= 5 }
+        decreases { n - i }
+        i++
+    }
+    if (c) {
+        i = i + 2147483647
+    } else {
+        i = i + 2147483646
+    }
+    return i
+}
+
+/** Branches in a branch. Fails: the overflows A (line 87), B (line 89), C (line 92), D behind everything (line 94). */
+fun nestedIf(n: Int, c: Boolean, d: Boolean): Int {
+    requires { 1 <= n && n <= 100 }
+    var x = 0
+    if (c) {
+        if (d) {
+            x = n + 2147483647
+        } else {
+            x = n + 2147483646
+        }
+    } else {
+        x = n + 2147483645
+    }
+    return x + 2147483644
+}
+
+/** Two branches in a row without else. Fails: the overflows A (line 101), B (line 102), C (line 103). */
+fun ifIf(n: Int, c: Boolean, d: Boolean): Int {
+    requires { 1 <= n && n <= 100 }
+    var x = n
+    if (c) x = x + 2147483647
+    if (d) x = x + 2147483646
+    return x + 2147483645
+}
+
+/** A return in a loop. Fails: the ensures clause (line 109) for the return in the loop, the overflow behind the loop (line 117). */
+fun returnInLoop(n: Int): Int {
+    requires { 1 <= n && n <= 100 }
+    ensures { r: Int -> r != 3 }
+    var i = 0
+    while (i < n) {
+        invariant { 0 <= i && i <= n }
+        decreases { n - i }
+        if (i == 3) return 3
+        i++
+    }
+    return i + 2147483647
+}
+
+---------------------------------------- what was reported for P.kt
+P.kt:12:25  cannot prove in twoLoops: ensures of twoLoops
+      given: (0 ≤ n) ∧ (n ≤ 100) ∧ (0 ≤ m) ∧ (m ≤ 100); a = i + j; (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i); (0 ≤ j) ∧ (j ≤ m) ∧ (j ≤ 6) ∧ (True → m ≤ j)
+P.kt:21:41  cannot prove in twoLoops: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100) ∧ (0 ≤ m) ∧ (m ≤ 100); at the start of a round: ( (0 ≤ j) ∧ (j ≤ m) ∧ (j ≤ 6) ∧ (false = true → m ≤ j)); j < m; a = j + 1; (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i)
+P.kt:15:41  cannot prove in twoLoops: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100) ∧ (0 ≤ m) ∧ (m ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+P.kt:33:13  cannot prove in ifElseAfter: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true
+P.kt:35:13  cannot prove in ifElseAfter: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true
+P.kt:37:12  cannot prove in ifElseAfter: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true; a = n + 2147483646
+P.kt:43:25  cannot prove in earlyReturn: ensures of earlyReturn
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true
+P.kt:45:12  cannot prove in earlyReturn: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true
+P.kt:53:13  cannot prove in loopInElse: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true
+P.kt:61:12  cannot prove in loopInElse: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true; (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i)
+P.kt:56:45  cannot prove in loopInElse: invariant
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true; at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+P.kt:74:13  cannot prove in loopThenIfElse: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true; (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i)
+P.kt:76:13  cannot prove in loopThenIfElse: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true; (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (True → n ≤ i)
+P.kt:69:41  cannot prove in loopThenIfElse: invariant
+      given: (1 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+P.kt:87:17  cannot prove in nestedIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true; d = true
+P.kt:89:17  cannot prove in nestedIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true; ¬d = true
+P.kt:94:12  cannot prove in nestedIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true; ¬d = true; a = n + 2147483646
+P.kt:92:13  cannot prove in nestedIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true
+P.kt:101:16  cannot prove in ifIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); c = true
+P.kt:102:16  cannot prove in ifIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true; d = true
+P.kt:103:12  cannot prove in ifIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true; d = true; a = n + 2147483646
+P.kt:103:12  cannot prove in ifIf: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ¬c = true; ¬d = true
+P.kt:117:12  cannot prove in returnInLoop: overflow
+      given: (1 ≤ n) ∧ (n ≤ 100); ret = x; x = none
+P.kt:109:25  cannot prove in returnInLoop: ensures of returnInLoop
+      given: (1 ≤ n) ∧ (n ≤ 100); i < n; i = 3; ret = some x
+
+====================================================================================================
+Q.kt
+====================================================================================================
+package x.core
+import korrekt.*
+
+/**
+ * Third round of the question in O.kt. In P.kt the failing checks could never hold, and such a check ends its way in Lean: what follows
+ * it is proved from a contradiction. Here the checks fail for some arguments only, so a way goes on behind a failed check.
+ */
+
+/** A check in each branch and one behind them. If Lean proves way by way: A (line 13), C (line 17) on the first way, B (line 15), C again. */
+fun someA(a: Int, b: Int, c: Boolean): Int {
+    var x = 0
+    if (c) {
+        x = a + b
+    } else {
+        x = a - b
+    }
+    return x * 2
+}
+
+/** The ensures clause holds for the early return and fails behind it. Expected: the overflow (line 24), then the ensures clause (line 22). */
+fun lateEnsures(a: Int, c: Boolean): Int {
+    ensures { r: Int -> r >= 0 }
+    if (c) return 0
+    return a + 1
+}
+
+/** A when with three branches. If Lean proves way by way: A (31), D (35) on the first way, B (32), D again; C (33) is cut off. */
+fun three(a: Int, k: Int): Int {
+    var x = 0
+    when (k) {
+        0 -> x = a + 1
+        1 -> x = a + 2
+        else -> x = a + 3
+    }
+    return x * 2
+}
+
+/** A break. The invariant fails at the break (`i != 3`) and after a round that goes on (`i != 5`). Which one comes first? */
+fun breaking(n: Int): Int {
+    requires { 0 <= n && n <= 100 }
+    var i = 0
+    while (i < n) {
+        invariant { 0 <= i && i <= n && i != 3 && i != 5 }
+        decreases { n - i }
+        i++
+        if (i == 3) break
+    }
+    return i
+}
+
+---------------------------------------- what was reported for Q.kt
+Q.kt:13:13  cannot prove in someA: overflow
+      given: c = true
+Q.kt:17:12  cannot prove in someA: overflow
+      given: c = true; a = a + b
+Q.kt:17:12  cannot prove in someA: overflow
+      given: ¬c = true; a = a - b
+Q.kt:15:13  cannot prove in someA: overflow
+      given: ¬c = true
+Q.kt:24:12  cannot prove in lateEnsures: overflow
+      given: ¬c = true
+Q.kt:22:25  cannot prove in lateEnsures: ensures of lateEnsures
+      given: ¬c = true; a = a + 1
+Q.kt:31:18  cannot prove in three: overflow
+      given: k = 0
+Q.kt:35:12  cannot prove in three: overflow
+      given: k = 0; a = a + 1
+Q.kt:35:12  cannot prove in three: overflow
+      given: ¬k = 0; k = 1; a = a + 2
+Q.kt:32:18  cannot prove in three: overflow
+      given: ¬k = 0; k = 1
+Q.kt:43:41  cannot prove in breaking: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ ¬i = 3 ∧ ¬i = 5); i < n; a = i + 1; a = 3
+Q.kt:43:51  cannot prove in breaking: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (0 ≤ i) ∧ (i ≤ n) ∧ ¬i = 3 ∧ ¬i = 5); i < n; a = i + 1; ¬a = 3
+
+====================================================================================================
+R.kt
+====================================================================================================
+package x.core
+import korrekt.*
+
+/** Fourth round of the question in O.kt: which side of `?: return` comes first? */
+
+/** The ensures clause (line 8) fails for the return of the elvis, the overflow fails behind it (line 10). */
+fun elvis(x: Int?, a: Int): Int {
+    ensures { r: Int -> r != 7 }
+    val y = x ?: return 7
+    return y + a
+}
+
+/** A condition with `&&`: the division in its second part is checked only if the first part holds. Then a check behind the if. */
+fun shortCut(a: Int, b: Int): Int {
+    var x = 0
+    if (a != 0 && b / (a - 1) > 1) {
+        x = a + b
+    }
+    return x * 2
+}
+
+---------------------------------------- what was reported for R.kt
+R.kt:8:25  cannot prove in elvis: ensures of elvis
+      given: x = none
+R.kt:8:25  cannot prove in elvis: ensures of elvis
+      given: x = some t; a = t + a
+R.kt:10:12  cannot prove in elvis: overflow
+      given: x = some t
+R.kt:16:24  cannot prove in shortCut: overflow
+      given: ¬a = 0
+R.kt:16:19  cannot prove in shortCut: division
+      given: ¬a = 0; t = a - 1
+R.kt:17:13  cannot prove in shortCut: overflow
+      given: ¬a = 0; t = a - 1; t_1 = b.tdiv t ∧ t * t_1 + b.tmod t = b ∧ (0 ≤ b → 0 < t → 0 ≤ t_1 ∧ t_1 ≤ b ∧ t * t_1 ≤ b ∧ b < t * t_1 + t); decide (1 < t_1) = true
+R.kt:19:12  cannot prove in shortCut: overflow
+      given: ¬a = 0; t = a - 1; t_1 = b.tdiv t ∧ t * t_1 + b.tmod t = b ∧ (0 ≤ b → 0 < t → 0 ≤ t_1 ∧ t_1 ≤ b ∧ t * t_1 ≤ b ∧ b < t * t_1 + t); decide (1 < t_1) = true; a = a + b
+
+====================================================================================================
+S.kt
+====================================================================================================
+package x.core
+import korrekt.*
+
+/** Fifth round of the question in O.kt: where does the invariant on entry come, and where the way out of a loop? */
+
+/** The invariant fails on entry (i = 7), after a round (i = 5 becomes 6), and the overflow behind the loop fails as well. */
+fun entry(n: Int): Int {
+    requires { 0 <= n && n <= 100 }
+    var i = 7
+    while (i < n) {
+        invariant { i <= 5 }
+        decreases { n - i }
+        i++
+    }
+    return i + 2147483647
+}
+
+/** A failing check in front of the loop, one in the condition, one in the body, one behind the loop. */
+fun around(n: Int, a: Int): Int {
+    requires { 0 <= n && n <= 100 }
+    var i = a + 1
+    while (i + a < n) {
+        invariant { 0 <= i }
+        decreases { n - i }
+        i = i + a
+    }
+    return i + 2147483647
+}
+
+---------------------------------------- what was reported for S.kt
+S.kt:11:21  cannot prove in entry: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100)
+S.kt:11:21  cannot prove in entry: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); at the start of a round: ( (i ≤ 5) ∧ (false = true → n ≤ i)); i < n; a = i + 1
+S.kt:15:12  cannot prove in entry: overflow
+      given: (0 ≤ n) ∧ (n ≤ 100); (i ≤ 5) ∧ (True → n ≤ i)
+S.kt:21:13  cannot prove in around: overflow
+      given: (0 ≤ n) ∧ (n ≤ 100)
+S.kt:23:21  cannot prove in around: invariant
+      given: (0 ≤ n) ∧ (n ≤ 100); t = a + 1
+S.kt:27:12  cannot prove in around: overflow
+      given: (0 ≤ n) ∧ (n ≤ 100); t = a + 1; (0 ≤ i) ∧ (True → n ≤ i + a)
+S.kt:22:12  cannot prove in around: overflow
+      given: (0 ≤ n) ∧ (n ≤ 100); t = a + 1; at the start of a round: ( (0 ≤ i) ∧ (false = true → n ≤ i + a))

@@ -1,0 +1,1 @@
+c_nullbang2.kt:4:95: error: [korrekt] cannot prove in bang: null check

@@ -1,0 +1,16 @@
+f_elvis.kt:20:55: error: [korrekt] cannot prove in el1F: ensures of el1F
+f_elvis.kt:23:56: error: [korrekt] cannot prove in el2F: ensures of el2F
+f_elvis.kt:26:57: error: [korrekt] cannot prove in el3F: ensures of el3F
+f_elvis.kt:29:45: error: [korrekt] cannot prove in el5F: ensures of el5F
+f_elvis.kt:32:54: error: [korrekt] cannot prove in el6F: ensures of el6F
+f_elvis.kt:35:55: error: [korrekt] cannot prove in el7F: ensures of el7F
+f_elvis.kt:38:46: error: [korrekt] cannot prove in el8F: ensures of el8F
+f_elvis.kt:41:55: error: [korrekt] cannot prove in el9F: ensures of el9F
+f_elvis.kt:44:48: error: [korrekt] cannot prove in el16F: ensures of el16F
+f_elvis.kt:47:48: error: [korrekt] cannot prove in el18F: ensures of el18F
+f_elvis.kt:50:56: error: [korrekt] cannot prove in cp1F: ensures of cp1F
+f_elvis.kt:53:45: error: [korrekt] cannot prove in is1F: ensures of is1F
+f_elvis.kt:62:48: error: [korrekt] cannot prove in use1F: ensures of use1F
+f_elvis.kt:65:56: error: [korrekt] cannot prove in use2F: ensures of use2F
+f_elvis.kt:68:48: error: [korrekt] cannot prove in use3F: ensures of use3F
+f_elvis.kt:70:48: error: [korrekt] cannot prove in use4N: ensures of use4N

@@ -1,0 +1,1 @@
+Core.kt:8:7: error: [korrekt] outside the strict core: kotlin.require here is not the one of Kotlin's library: a declaration that only has that name is not supported

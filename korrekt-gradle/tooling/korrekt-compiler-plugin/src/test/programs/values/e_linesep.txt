@@ -1,0 +1,4 @@
+e_linesep.kt:9:1: error: [korrekt] cannot prove in wrong
+e_linesep.kt:10:39: error: [korrekt] cannot prove in over
+e_linesep.kt:12:1: error: [korrekt] cannot prove in callerFails: obligation
+e_linesep.kt:12:52: error: [korrekt] cannot prove in callerFails: ensures of callerFails

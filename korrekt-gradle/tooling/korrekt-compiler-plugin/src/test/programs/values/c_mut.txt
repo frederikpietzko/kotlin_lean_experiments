@@ -1,0 +1,1 @@
+c_mut.kt:6:22: error: [korrekt] cannot prove in makeBad: init check of Counter

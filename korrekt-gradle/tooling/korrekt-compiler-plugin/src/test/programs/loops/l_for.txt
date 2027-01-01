@@ -1,0 +1,7 @@
+l_for.kt:20:25: error: [korrekt] cannot prove in forSumWrong: ensures of forSumWrong
+l_for.kt:85:31: error: [korrekt] cannot prove in forContinueWrong: invariant
+l_for.kt:95:25: error: [korrekt] cannot prove in forBreak: ensures of forBreak
+l_for.kt:129:25: error: [korrekt] cannot prove in forReturnWrong: ensures of forReturnWrong
+l_for.kt:137:1: error: [korrekt] cannot prove in forOwnMeasure: obligation
+l_for.kt:162:25: error: [korrekt] cannot prove in repeatedWrong: ensures of repeatedWrong
+l_for.kt:174:25: error: [korrekt] cannot prove in repeatedNever: ensures of repeatedNever

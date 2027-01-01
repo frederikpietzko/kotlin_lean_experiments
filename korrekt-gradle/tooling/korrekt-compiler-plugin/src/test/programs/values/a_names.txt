@@ -1,0 +1,6 @@
+a_names.kt:12:64: error: [korrekt] cannot prove in kindApartFails: ensures of kindApartFails
+a_names.kt:13:63: error: [korrekt] cannot prove in kindSizeFails: ensures of kindSizeFails
+a_names.kt:20:66: error: [korrekt] cannot prove in partsApartFails: ensures of partsApartFails
+a_names.kt:21:71: error: [korrekt] cannot prove in partsSwapFails: ensures of partsSwapFails
+a_names.kt:22:64: error: [korrekt] cannot prove in partsResFails: ensures of partsResFails
+a_names.kt:24:63: error: [korrekt] cannot prove in massApartFails: ensures of massApartFails

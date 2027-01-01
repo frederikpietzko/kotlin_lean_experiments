@@ -1,0 +1,16 @@
+// A prelude for the tests of the assembly: the three domains of the real one that the program of the tests uses.
+domain I32 {
+  function i32(x: I32): Int
+  function mk32(i: Int): I32
+  axiom i32$range { forall x: I32 :: { i32(x) } -2147483648 <= i32(x) && i32(x) <= 2147483647 }
+  axiom i32$same { forall x: I32 :: { i32(x) } mk32(i32(x)) == x }
+  axiom i32$value { forall i: Int :: { mk32(i) } -2147483648 <= i && i <= 2147483647 ==> i32(mk32(i)) == i }
+}
+domain Lit[T] {
+  function lit$(x: T): T
+  axiom lit$same { forall x: T :: { lit$(x) } lit$(x) == x }
+}
+domain Fn1[A, R] {
+  function app1$ok(f: Fn1[A, R], a: A): Bool
+  function app1$val(f: Fn1[A, R], a: A): R
+}

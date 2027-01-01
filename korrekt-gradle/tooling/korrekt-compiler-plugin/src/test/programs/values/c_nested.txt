@@ -1,0 +1,3 @@
+c_nested.kt:10:52: error: [korrekt] cannot prove in deepPathBad: ensures of deepPathBad
+c_nested.kt:12:49: error: [korrekt] cannot prove in buildBad: ensures of buildBad
+c_nested.kt:14:60: error: [korrekt] cannot prove in copyDeepBad: ensures of copyDeepBad

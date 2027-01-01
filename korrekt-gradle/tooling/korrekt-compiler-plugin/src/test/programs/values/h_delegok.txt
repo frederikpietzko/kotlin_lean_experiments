@@ -1,0 +1,1 @@
+h_delegok.kt:10:1: error: [korrekt] outside the strict core: a core class that implements an interface with 'by' is not supported yet

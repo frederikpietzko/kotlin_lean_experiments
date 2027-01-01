@@ -1,0 +1,2 @@
+n_right.kt:26:51: error: [korrekt] cannot prove in isCircle: ensures of isCircle
+n_right.kt:38:54: error: [korrekt] cannot prove in sameBad: ensures of sameBad

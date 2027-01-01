@@ -1,0 +1,12 @@
+c_stmts.kt:5:75: error: [korrekt] cannot prove in absBad: overflow
+c_stmts.kt:7:55: error: [korrekt] cannot prove in maxBad: ensures of maxBad
+c_stmts.kt:7:65: error: [korrekt] cannot prove in maxBad: ensures of maxBad
+c_stmts.kt:10:80: error: [korrekt] cannot prove in varBad: ensures of varBad
+c_stmts.kt:12:56: error: [korrekt] cannot prove in reqBad: require
+c_stmts.kt:14:70: error: [korrekt] cannot prove in throwBad: throw
+fun throwBad(x: Int): Int { ensures { r: Int -> r == x }; if (x < 0) throw IllegalStateException(); return x }
+c_stmts.kt:15:70: error: [korrekt] cannot prove in errorBad: error
+c_stmts.kt:16:39: error: [korrekt] cannot prove in todoBad: TODO
+c_stmts.kt:18:51: error: [korrekt] cannot prove in whenValBad: ensures of whenValBad
+c_stmts.kt:20:23: error: [korrekt] cannot prove in unitBad: check
+c_stmts.kt:19:33: error: [korrekt] cannot prove in callsUnitBad: requires of unitOk

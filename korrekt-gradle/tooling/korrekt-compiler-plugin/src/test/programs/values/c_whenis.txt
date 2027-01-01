@@ -1,0 +1,5 @@
+c_whenis.kt:9:51: error: [korrekt] cannot prove in plainBad: ensures of plainBad
+c_whenis.kt:11:54: error: [korrekt] cannot prove in withElseBad: ensures of withElseBad
+c_whenis.kt:13:62: error: [korrekt] cannot prove in nestedBad: ensures of nestedBad
+c_whenis.kt:16:51: error: [korrekt] cannot prove in eqObjBad: ensures of eqObjBad
+c_whenis.kt:18:50: error: [korrekt] cannot prove in bothBad: ensures of bothBad

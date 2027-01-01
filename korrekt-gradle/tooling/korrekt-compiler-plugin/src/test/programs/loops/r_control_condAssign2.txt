@@ -1,0 +1,1 @@
+r_control_condAssign2.kt:7:25: error: [korrekt] cannot prove in condAssignFalse: ensures of condAssignFalse

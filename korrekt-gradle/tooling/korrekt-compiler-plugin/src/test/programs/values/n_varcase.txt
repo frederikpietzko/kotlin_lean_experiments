@@ -1,0 +1,3 @@
+n_varcase.kt:11:68: error: [korrekt] cannot prove in staleReadFails: ensures of staleReadFails
+n_varcase.kt:15:67: error: [korrekt] cannot prove in staleCaseFails: ensures of staleCaseFails
+n_varcase.kt:17:67: error: [korrekt] cannot prove in staleWhenFails: ensures of staleWhenFails

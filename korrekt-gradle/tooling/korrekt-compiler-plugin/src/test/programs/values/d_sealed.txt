@@ -1,0 +1,10 @@
+d_sealed.kt:10:48: error: [korrekt] cannot prove in circleBad: ensures of circleBad
+d_sealed.kt:11:33: error: [korrekt] cannot prove in circleNeg: init check of Circle
+d_sealed.kt:13:45: error: [korrekt] cannot prove in dotBad: ensures of dotBad
+d_sealed.kt:16:50: error: [korrekt] cannot prove in kindBad: ensures of kindBad
+d_sealed.kt:18:50: error: [korrekt] cannot prove in sizeBad: ensures of sizeBad
+d_sealed.kt:21:51: error: [korrekt] cannot prove in earlyBad: ensures of earlyBad
+d_sealed.kt:25:107: error: [korrekt] cannot prove in growBad: init check of Circle
+d_sealed.kt:28:36: error: [korrekt] cannot prove in area: overflow
+d_sealed.kt:36:54: error: [korrekt] cannot prove in circleRBad: ensures of circleRBad
+d_sealed.kt:39:71: error: [korrekt] cannot prove in eqShapeBad: ensures of eqShapeBad

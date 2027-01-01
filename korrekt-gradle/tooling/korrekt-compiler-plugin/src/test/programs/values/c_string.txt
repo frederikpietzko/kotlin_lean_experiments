@@ -1,0 +1,5 @@
+c_string.kt:7:93: error: [korrekt] cannot prove in sameBad: ensures of sameBad
+c_string.kt:9:49: error: [korrekt] cannot prove in litBad: ensures of litBad
+c_string.kt:10:62: error: [korrekt] cannot prove in unknownBad: ensures of unknownBad
+c_string.kt:11:69: error: [korrekt] cannot prove in twoBad: ensures of twoBad
+c_string.kt:12:70: error: [korrekt] cannot prove in twoBad2: ensures of twoBad2

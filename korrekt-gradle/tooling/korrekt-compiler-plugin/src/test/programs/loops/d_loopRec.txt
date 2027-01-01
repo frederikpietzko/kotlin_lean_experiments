@@ -1,0 +1,1 @@
+d_loopRec.kt:24:1: error: [korrekt] cannot prove in treeWrong: obligation

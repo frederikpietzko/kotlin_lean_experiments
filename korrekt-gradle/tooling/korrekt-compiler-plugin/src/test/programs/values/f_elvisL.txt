@@ -1,0 +1,5 @@
+f_elvisL.kt:10:55: error: [korrekt] cannot prove in el1F: ensures of el1F
+f_elvisL.kt:13:54: error: [korrekt] cannot prove in el6F: ensures of el6F
+f_elvisL.kt:16:46: error: [korrekt] cannot prove in el8F: ensures of el8F
+f_elvisL.kt:21:56: error: [korrekt] cannot prove in use2F: ensures of use2F
+f_elvisL.kt:22:48: error: [korrekt] cannot prove in use4N: ensures of use4N

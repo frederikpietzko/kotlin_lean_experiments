@@ -1,0 +1,18 @@
+e_clauses.kt:14:9: error: [korrekt] outside the strict core: a loop has no 'ensures' clause; what holds before every round, and so behind the loop, is an 'invariant { }'
+e_clauses.kt:26:9: error: [korrekt] outside the strict core: a loop has no 'requires' clause; what holds before every round, and so behind the loop, is an 'invariant { }'
+e_clauses.kt:38:9: error: [korrekt] outside the strict core: a loop has no 'requires' clause; what holds before every round, and so behind the loop, is an 'invariant { }'
+e_clauses.kt:56:9: error: [korrekt] outside the strict core: a loop has no 'ensures' clause; what holds before every round, and so behind the loop, is an 'invariant { }'
+e_clauses.kt:64:26: error: [korrekt] outside the strict core: a loop has no 'requires' clause; what holds before every round, and so behind the loop, is an 'invariant { }'
+e_clauses.kt:75:13: error: [korrekt] outside the strict core: a loop has no 'ensures' clause; what holds before every round, and so behind the loop, is an 'invariant { }'
+e_clauses.kt:87:13: error: [korrekt] outside the strict core: a loop has no 'requires' clause; what holds before every round, and so behind the loop, is an 'invariant { }'
+e_clauses.kt:96:68: error: [korrekt] outside the strict core: a loop has no 'ensures' clause; what holds before every round, and so behind the loop, is an 'invariant { }' (as it is used by ensuresInTemplate)
+e_clauses.kt:137:9: error: [korrekt] outside the strict core: more than one 'decreases' clause; a loop has one measure
+e_clauses.kt:149:9: error: [korrekt] outside the strict core: more than one 'decreases' clause; a loop has one measure
+e_clauses.kt:159:9: error: [korrekt] outside the strict core: more than one 'decreases' clause; a loop has one measure
+e_clauses.kt:47:5: error: [korrekt] outside the strict core: a function has no 'invariant' clause; an invariant belongs at the start of a loop body
+e_clauses.kt:109:5: error: [korrekt] outside the strict core: a function has no 'invariant' clause; an invariant belongs at the start of a loop body
+e_clauses.kt:116:5: error: [korrekt] outside the strict core: a function has no 'invariant' clause; an invariant belongs at the start of a loop body
+e_clauses.kt:123:5: error: [korrekt] outside the strict core: a function has no 'invariant' clause; an invariant belongs at the start of a loop body
+e_clauses.kt:127:24: error: [korrekt] outside the strict core: a function has no 'invariant' clause; an invariant belongs at the start of a loop body
+e_clauses.kt:130:24: error: [korrekt] outside the strict core: a function has no 'invariant' clause; an invariant belongs at the start of a loop body
+e_clauses.kt:171:5: error: [korrekt] outside the strict core: more than one 'decreases' clause; a function has one measure

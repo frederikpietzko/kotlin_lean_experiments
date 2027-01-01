@@ -1,0 +1,3 @@
+r_control_forOrderCmp.kt:7:25: error: [korrekt] cannot prove in forOrderCmp: overflow
+r_control_forOrderCmp.kt:7:23: error: [korrekt] cannot prove in forOrderCmp: overflow
+r_control_forOrderCmp.kt:8:13: error: [korrekt] cannot prove in forOrderCmp: overflow

@@ -1,0 +1,3 @@
+c_strings.kt:7:60: error: [korrekt] cannot prove in isAnonBad: ensures of isAnonBad
+c_strings.kt:9:51: error: [korrekt] cannot prove in quoteBad: ensures of quoteBad
+c_strings.kt:11:58: error: [korrekt] cannot prove in pickBad: ensures of pickBad

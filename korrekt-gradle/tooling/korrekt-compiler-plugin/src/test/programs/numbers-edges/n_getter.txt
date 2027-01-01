@@ -1,0 +1,1 @@
+n_getter.kt:6:1: error: [korrekt] outside the strict core: a second function named seven; overloads are not supported yet

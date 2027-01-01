@@ -1,0 +1,33 @@
+f_facts.kt:7:77: error: [korrekt] cannot prove in defMeasureF: ensures of defMeasureF
+f_facts.kt:9:75: error: [korrekt] cannot prove in defEnsF: ensures of defEnsF
+f_facts.kt:11:75: error: [korrekt] cannot prove in defReqF: ensures of defReqF
+f_facts.kt:12:38: error: [korrekt] cannot prove in hc: requires of callee
+f_facts.kt:14:79: error: [korrekt] cannot prove in defCalleeReqF: ensures of defCalleeReqF
+f_facts.kt:18:50: error: [korrekt] cannot prove in kOutsideF: ensures of kOutsideF
+f_facts.kt:17:36: error: [korrekt] cannot prove in callOutsideF: requires of half
+f_facts.kt:23:81: error: [korrekt] cannot prove in throwerF: ensures of throwerF
+fun throwerF(n: Int): Int { requires { n >= 0 }; ensures { r: Int -> r >= 0 && (n == 0 || throwerF(-1) >= 0) }; decreases { n }; if (n < 0) throw IllegalStateException(); return n }
+f_facts.kt:24:67: error: [korrekt] cannot prove in liarF: ensures of liarF
+f_facts.kt:26:74: error: [korrekt] cannot prove in selfSmallerF: ensures of selfSmallerF
+f_facts.kt:27:84: error: [korrekt] cannot prove in selfBiggerF: ensures of selfBiggerF
+f_facts.kt:28:60: error: [korrekt] cannot prove in selfNegF: ensures of selfNegF
+f_facts.kt:31:46: error: [korrekt] cannot prove in mutPF: ensures of mutPF
+f_facts.kt:34:46: error: [korrekt] cannot prove in cyc2F: ensures of cyc2F
+f_facts.kt:34:64: error: [korrekt] cannot prove in cyc2F: ensures of cyc2F
+f_facts.kt:35:46: error: [korrekt] cannot prove in cyc3F: ensures of cyc3F
+f_facts.kt:37:49: error: [korrekt] cannot prove in viaCallF: ensures of viaCallF
+f_facts.kt:41:1: error: [korrekt] cannot prove in upF: obligation
+f_facts.kt:42:1: error: [korrekt] cannot prove in sameF: obligation
+f_facts.kt:43:74: error: [korrekt] cannot prove in negF: overflow
+f_facts.kt:43:1: error: [korrekt] cannot prove in negF: obligation
+f_facts.kt:45:60: error: [korrekt] cannot prove in shadowF: overflow
+f_facts.kt:45:1: error: [korrekt] cannot prove in shadowF: obligation
+f_facts.kt:46:1: error: [korrekt] cannot prove in lastBranchT: obligation
+f_facts.kt:47:81: error: [korrekt] cannot prove in measOverF: ensures of measOverF
+f_facts.kt:48:82: error: [korrekt] cannot prove in measDivF: ensures of measDivF
+f_facts.kt:51:1: error: [korrekt] cannot prove in measLongF: obligation
+f_facts.kt:54:1: error: [korrekt] cannot prove in loopsF: obligation
+f_facts.kt:55:1: error: [korrekt] cannot prove in liar2F: obligation
+f_facts.kt:56:70: error: [korrekt] cannot prove in usesLoopF: ensures of usesLoopF
+f_facts.kt:58:70: error: [korrekt] cannot prove in selfMeasureF: ensures of selfMeasureF
+f_facts.kt:59:70: error: [korrekt] cannot prove in selfMeasureT: ensures of selfMeasureT

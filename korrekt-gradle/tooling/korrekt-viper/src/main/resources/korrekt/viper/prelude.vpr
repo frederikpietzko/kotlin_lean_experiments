@@ -1,0 +1,83 @@
+// The prelude of korrekt for Viper. Every generated program starts with it.
+// No name in it can be the name of something from Kotlin: those have the forms k$…, <name>$<number>, t$<number> and <name>$q<number>.
+
+// ---- Int and Long: the exact values of the JVM. A value of the type is in range, whatever it is; leaving the range is a failed check.
+domain I32 {
+  function i32(x: I32): Int          // the number
+  function mk32(i: Int): I32         // only written after a check that i is in range, or behind such a condition
+  axiom i32$range { forall x: I32 :: { i32(x) } -2147483648 <= i32(x) && i32(x) <= 2147483647 }
+  axiom i32$same { forall x: I32 :: { i32(x) } mk32(i32(x)) == x }
+  axiom i32$value { forall i: Int :: { mk32(i) } -2147483648 <= i && i <= 2147483647 ==> i32(mk32(i)) == i }
+}
+domain I64 {
+  function i64(x: I64): Int
+  function mk64(i: Int): I64
+  axiom i64$range { forall x: I64 :: { i64(x) } -9223372036854775808 <= i64(x) && i64(x) <= 9223372036854775807 }
+  axiom i64$same { forall x: I64 :: { i64(x) } mk64(i64(x)) == x }
+  axiom i64$value { forall i: Int :: { mk64(i) } -9223372036854775808 <= i && i <= 9223372036854775807 ==> i64(mk64(i)) == i }
+}
+
+// ---- Division as on the JVM: it truncates toward zero, and the remainder has the sign of the dividend. Viper's own operators are
+// those of SMT-LIB, where the remainder is never negative. Both functions are total. For a divisor 0 they have the values of Lean's
+// Int.tdiv and Int.tmod (0 and the dividend), so that a claim about them means the same in both provers; code never gets there
+// without a failed check.
+domain KtMath {
+  function tdiv(a: Int, b: Int): Int
+  function tmod(a: Int, b: Int): Int
+  axiom tdiv$value { forall a: Int, b: Int :: { tdiv(a, b) }
+    tdiv(a, b) == (b == 0 ? 0 : (a >= 0 ? (b > 0 ? a \ b : -(a \ (-b))) : (b > 0 ? -((-a) \ b) : (-a) \ (-b)))) }
+  axiom tmod$value { forall a: Int, b: Int :: { tmod(a, b) } tmod(a, b) == a - b * tdiv(a, b) }
+  // What follows from the two above, said directly: a prover does not find it by itself when the divisor is not a constant.
+  axiom tdiv$facts { forall a: Int, b: Int :: { tdiv(a, b) }
+    0 <= a && 0 < b ==> 0 <= tdiv(a, b) && tdiv(a, b) <= a && b * tdiv(a, b) <= a && a < b * tdiv(a, b) + b }
+  axiom tmod$facts { forall a: Int, b: Int :: { tmod(a, b) } 0 <= a && 0 < b ==> 0 <= tmod(a, b) && tmod(a, b) < b }
+}
+
+// ---- T?
+domain Opt[T] {
+  function nul(): Opt[T]
+  function some(v: T): Opt[T]
+  function isSome(o: Opt[T]): Bool
+  function get(o: Opt[T]): T
+  axiom opt$nul { !isSome((nul(): Opt[T])) }
+  axiom opt$some { forall v: T :: { some(v) } isSome(some(v)) && get(some(v)) == v }
+  axiom opt$same { forall o: Opt[T] :: { get(o) } isSome(o) ==> some(get(o)) == o }
+  axiom opt$only { forall o: Opt[T] :: { isSome(o) } !isSome(o) ==> o == nul() }
+}
+
+// ---- Unit has one value. Every expression of that type is written as unit().
+domain KUnit {
+  function unit(): KUnit
+}
+
+// ---- String: only that two literals with different text are different. str(n) is the n-th literal of the program.
+domain KString {
+  function str(n: Int): KString
+  function strId(s: KString): Int
+  axiom str$id { forall n: Int :: { str(n) } strId(str(n)) == n }
+}
+
+// ---- A mark for a value that the text of a function builds. It changes nothing; definitions of recursive functions are unfolded
+// further at marked values than at unknown ones.
+domain Lit[T] {
+  function lit$(x: T): T
+  axiom lit$same { forall x: T :: { lit$(x) } lit$(x) == x }
+}
+
+// ---- Function values with 0 to 3 parameters: whether a call returns, and what. Nothing else is known about one in general.
+domain Fn0[R] {
+  function app0$ok(f: Fn0[R]): Bool
+  function app0$val(f: Fn0[R]): R
+}
+domain Fn1[A, R] {
+  function app1$ok(f: Fn1[A, R], a: A): Bool
+  function app1$val(f: Fn1[A, R], a: A): R
+}
+domain Fn2[A, B, R] {
+  function app2$ok(f: Fn2[A, B, R], a: A, b: B): Bool
+  function app2$val(f: Fn2[A, B, R], a: A, b: B): R
+}
+domain Fn3[A, B, C, R] {
+  function app3$ok(f: Fn3[A, B, C, R], a: A, b: B, c: C): Bool
+  function app3$val(f: Fn3[A, B, C, R], a: A, b: B, c: C): R
+}

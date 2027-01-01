@@ -1,0 +1,3 @@
+e_init.kt:8:46: error: [korrekt] cannot prove in DivF (init): division
+e_init.kt:9:47: error: [korrekt] cannot prove in OverF (init): overflow
+e_init.kt:5:36: error: [korrekt] cannot prove in CallF (init): requires of half

@@ -1,0 +1,6 @@
+l_places.kt:38:12: error: [korrekt] cannot prove in loopInValueIfWrong: overflow
+l_places.kt:26:25: error: [korrekt] cannot prove in loopInValueIfWrong: ensures of loopInValueIfWrong
+l_places.kt:33:17: error: [korrekt] cannot prove in loopInValueIfWrong: overflow
+l_places.kt:57:25: error: [korrekt] cannot prove in loopInArgumentWrong: ensures of loopInArgumentWrong
+l_places.kt:77:25: error: [korrekt] cannot prove in readAroundWrong: ensures of readAroundWrong
+l_places.kt:114:26: error: [korrekt] cannot prove in otherTypesWrong: ensures of otherTypesWrong

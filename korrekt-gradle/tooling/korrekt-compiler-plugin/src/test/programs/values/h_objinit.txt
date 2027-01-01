@@ -1,0 +1,1 @@
+h_objinit.kt:8:26: error: [korrekt] outside the strict core: an init block in an object is not supported yet; check its conditions in the functions that use the object

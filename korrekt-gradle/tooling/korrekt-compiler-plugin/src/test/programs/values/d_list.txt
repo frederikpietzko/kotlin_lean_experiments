@@ -1,0 +1,7 @@
+d_list.kt:8:46: error: [korrekt] cannot prove in fourBad: ensures of fourBad
+d_list.kt:10:52: error: [korrekt] cannot prove in wrong: ensures of wrong
+d_list.kt:14:46: error: [korrekt] cannot prove in sumTwoBad: ensures of sumTwoBad
+d_list.kt:15:43: error: [korrekt] cannot prove in lenLocal: ensures of lenLocal
+d_list.kt:16:42: error: [korrekt] cannot prove in lenCopy: ensures of lenCopy
+d_list.kt:17:1: error: [korrekt] cannot prove in noDecrease: obligation
+d_list.kt:18:1: error: [korrekt] cannot prove in wrongWay: obligation

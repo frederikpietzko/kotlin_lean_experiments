@@ -1,0 +1,8 @@
+l_shadow.kt:21:25: error: [korrekt] cannot prove in shadowCounterWrong: ensures of shadowCounterWrong
+l_shadow.kt:47:25: error: [korrekt] cannot prove in shadowBodyWrong: ensures of shadowBodyWrong
+l_shadow.kt:53:13: error: [korrekt] cannot prove in shadowBodyWrong: overflow
+l_shadow.kt:80:25: error: [korrekt] cannot prove in shadowNestedWrong: ensures of shadowNestedWrong
+l_shadow.kt:87:13: error: [korrekt] cannot prove in shadowNestedWrong: overflow
+l_shadow.kt:103:25: error: [korrekt] cannot prove in unusedWrong: ensures of unusedWrong
+l_shadow.kt:121:25: error: [korrekt] cannot prove in twiceWrong: ensures of twiceWrong
+l_shadow.kt:143:25: error: [korrekt] cannot prove in sameCounterWrong: ensures of sameCounterWrong

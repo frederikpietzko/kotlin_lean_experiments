@@ -1,0 +1,2 @@
+c_names.kt:7:55: error: [korrekt] cannot prove in fBad: ensures of fBad
+c_names.kt:13:81: error: [korrekt] cannot prove in clauseBlockBad: ensures of clauseBlockBad

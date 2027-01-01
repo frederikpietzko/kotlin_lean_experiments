@@ -1,0 +1,30 @@
+rv_branch.kt:12:53: error: [korrekt] cannot prove in b08: division
+rv_branch.kt:14:58: error: [korrekt] cannot prove in b10: division
+rv_branch.kt:15:54: error: [korrekt] cannot prove in b11: division
+rv_branch.kt:16:93: error: [korrekt] cannot prove in b12: overflow
+rv_branch.kt:17:40: error: [korrekt] cannot prove in b13: overflow
+rv_branch.kt:23:87: error: [korrekt] cannot prove in b19: overflow
+rv_branch.kt:24:91: error: [korrekt] cannot prove in b20: overflow
+rv_branch.kt:27:65: error: [korrekt] cannot prove in b23: lossy toInt
+rv_branch.kt:31:32: error: [korrekt] cannot prove in b27: require
+rv_branch.kt:31:49: error: [korrekt] cannot prove in b27: check
+rv_branch.kt:31:71: error: [korrekt] cannot prove in b27: overflow
+rv_branch.kt:32:54: error: [korrekt] cannot prove in b28: overflow
+rv_branch.kt:32:61: error: [korrekt] cannot prove in b28: overflow
+rv_branch.kt:33:47: error: [korrekt] cannot prove in b29: overflow
+rv_branch.kt:34:52: error: [korrekt] cannot prove in b30: overflow
+rv_branch.kt:35:44: error: [korrekt] cannot prove in b31: throw
+fun b31(a: Int, b: Int): Int { if (a == 2) throw IllegalStateException(); return a / (b - 1) }
+rv_branch.kt:35:87: error: [korrekt] cannot prove in b31: overflow
+fun b31(a: Int, b: Int): Int { if (a == 2) throw IllegalStateException(); return a / (b - 1) }
+rv_branch.kt:35:82: error: [korrekt] cannot prove in b31: division
+fun b31(a: Int, b: Int): Int { if (a == 2) throw IllegalStateException(); return a / (b - 1) }
+rv_branch.kt:36:40: error: [korrekt] cannot prove in b32: division
+rv_branch.kt:36:55: error: [korrekt] cannot prove in b32: division
+rv_branch.kt:37:94: error: [korrekt] cannot prove in b33: overflow
+rv_branch.kt:37:119: error: [korrekt] cannot prove in b33: overflow
+rv_branch.kt:39:85: error: [korrekt] cannot prove in b35: division
+rv_branch.kt:40:71: error: [korrekt] cannot prove in b36: overflow
+rv_branch.kt:40:137: error: [korrekt] cannot prove in b36: overflow
+rv_branch.kt:40:153: error: [korrekt] cannot prove in b36: overflow
+rv_branch.kt:40:153: error: [korrekt] cannot prove in b36: overflow

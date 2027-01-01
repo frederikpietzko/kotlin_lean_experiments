@@ -1,0 +1,4 @@
+d_invloop.kt:10:52: error: [korrekt] cannot prove in secondBad: ensures of secondBad
+d_invloop.kt:12:51: error: [korrekt] cannot prove in thirdBad: ensures of thirdBad
+d_invloop.kt:15:37: error: [korrekt] cannot prove in mkBad: init check of Short
+d_invloop.kt:16:41: error: [korrekt] cannot prove in mkConsBad: init check of Short

@@ -1,0 +1,3 @@
+e_range.kt:5:46: error: [korrekt] outside the strict core: a range test with a part that changes a variable or an object is not supported: compute that part before the test, and keep it in a 'val'
+e_range.kt:6:46: error: [korrekt] outside the strict core: a range test with a part that changes a variable or an object is not supported: compute that part before the test, and keep it in a 'val'
+e_range.kt:7:46: error: [korrekt] outside the strict core: a range test with a part that changes a variable or an object is not supported: compute that part before the test, and keep it in a 'val'

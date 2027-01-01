@@ -1,0 +1,4 @@
+3 functions proved (3 automatically, 0 by hand)
+  bank.core.k   automatically
+  bank.core.g2  automatically
+  bank.core.f3  automatically

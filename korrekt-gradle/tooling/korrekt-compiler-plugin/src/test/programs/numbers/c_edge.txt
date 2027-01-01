@@ -1,0 +1,10 @@
+c_edge.kt:4:24: error: [korrekt] cannot prove in e18: overflow
+c_edge.kt:5:44: error: [korrekt] cannot prove in e19: ensures of e19
+fun e19(x: Int): Int { ensures { r: Int -> if (x > 0) r > 0 else throw IllegalStateException() }; return x }
+c_edge.kt:14:23: error: [korrekt] cannot prove in t1: TODO
+c_edge.kt:15:30: error: [korrekt] cannot prove in t2: TODO
+c_edge.kt:16:23: error: [korrekt] cannot prove in t3: error
+c_edge.kt:18:87: error: [korrekt] cannot prove in t4Bad: error
+c_edge.kt:19:84: error: [korrekt] cannot prove in t5: overflow
+fun t5(x: Int): Int { requires { x > 0 }; ensures { r: Int -> r == x + 1 }; return 1 + (if (x > 0) x else throw IllegalStateException()) }
+c_edge.kt:32:70: error: [korrekt] cannot prove in b3Bad: ensures of b3Bad

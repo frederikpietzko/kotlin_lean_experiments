@@ -1,0 +1,1 @@
+t_ihguard.kt:5:42: error: [korrekt] cannot prove in g: ensures of g

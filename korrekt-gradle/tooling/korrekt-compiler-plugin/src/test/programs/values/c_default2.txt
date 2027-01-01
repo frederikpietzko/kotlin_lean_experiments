@@ -1,0 +1,1 @@
+c_default2.kt:4:35: error: [korrekt] outside the strict core: the default value of high is not a constant

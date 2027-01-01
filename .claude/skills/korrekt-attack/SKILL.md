@@ -1,6 +1,6 @@
 ---
 name: korrekt-attack
-description: How to attack korrekt and find out whether its proof system is correct - false claims that get proved, data races that are accepted, differences between the JVM and the Lean model, gaps in the ownership and thread checks, and contracts that say too little. Use this whenever someone asks if korrekt is sound, wants to break, fuzz, audit or stress it, asks "should this really compile?", or after any change to the translation, the ownership check, the thread checks, Guarded or parallel, even if nobody asked for a test.
+description: How to attack korrekt and find out whether its proof system is correct - false claims that get proved, data races that are accepted, differences between the JVM and the model in Lean or Viper, gaps in the ownership and thread checks, and contracts that say too little. Use this whenever someone asks if korrekt is sound, wants to break, fuzz, audit or stress it, asks "should this really compile?", or after any change to the translation, the ownership check, the thread checks, Guarded or parallel, even if nobody asked for a test.
 ---
 
 # Attacking korrekt
@@ -18,15 +18,16 @@ Expect to find something. The worst mistake so far was in the tool from the firs
 
 | Part | Can it prove something false? |
 |---|---|
-| Prover tactics (`Rt.lean`, the `kt_…` part), hand-written proofs | **No.** Lean's kernel checks the result independently. Don't spend time here |
+| With Lean: prover tactics (`Rt.lean`, the `kt_…` part), hand-written proofs | **No.** Lean's kernel checks the result independently. Don't spend time here |
 | **Translation** (`korrekt-lean-translator`: `Functions.kt`, `LeanModel.kt`, `LeanTranslator.kt`; `korrekt-frontend`: `Core.kt`, `Program.kt`, `Expander.kt`; `korrekt-subset`) and the model in the first part of `Rt.lean` | **Yes.** If it misreads Kotlin, the proof is about another program |
 | **Ownership check** (`korrekt-ownership`: `FlowChecker.kt`; `korrekt-frontend`: `Ownership.kt`) | **Yes.** Lean's objects are values. A second reference that is not noticed makes them wrong |
 | **Thread checks** (`korrekt-threads`: `Outside.kt`, `Portable.kt`; `korrekt-frontend`: `Facts.kt`), `Guarded`, `parallel` (`korrekt-api`) | Yes, for programs with several threads |
+| **With Viper: everything.** `korrekt-viper-translator`, the axioms in `prelude.vpr` and those that the translator writes, `korrekt-viper-checker`, Silicon, Z3 | **Yes.** No kernel checks a proof again. See [below](#the-viper-backend) |
 | **The pipeline** (`korrekt-pipeline`, and `Standard.kt` in `korrekt-compiler-plugin`) and what the Lean checker does with Lean's answer (`korrekt-lean-checker`) | **Yes.** A check that does not run, a stage that goes on after an error, or a "no" that gets lost lets unproved code compile |
 | Removing contracts from the bytecode (`Finish.kt` in `korrekt-compiler-plugin`) | Yes, if it removes or changes other code |
 | Contracts of a core | Not a mistake of the tool, but the most common reason why "proved" code is wrong. See `korrekt-use`, "Do the contracts say enough?" |
 
-"What you have to trust" in `korrekt-gradle/tooling/README.md` lists what has been tried and found. Read it first, so you attack something new.
+"What you have to trust" in `korrekt-gradle/tooling/README.md` lists what has been tried and found. Read it first, and the known errors in `known-bugs/README.md` next to it, so you attack something new.
 
 ## Tools
 
@@ -35,7 +36,8 @@ L=.claude/skills/korrekt-develop/scripts/lab.py           # from the root of the
 python3 $L compare Try.kt                                 # your own functions, on the JVM and in Lean
 python3 $L fuzz nulls --seeds 1-10 --count 300            # random programs. Also: objects, lambdas, returns, functions, parallel
 python3 $L fuzz objects --seeds 1-10 --rust               # ownership rules, with Rust as a referee
-python3 $L prove False.kt                                 # false claims: each one has to be rejected
+python3 $L prove False.kt                                 # false claims: each one has to be rejected. Once more with translator=viper
+python3 .claude/skills/korrekt-attack/scripts/jvm.py Try.kt   # your own functions, on the JVM and as claims for Viper
 python3 $L marks FOLDER                                   # lines with "// ! message" have to be rejected, all others not
 python3 $L users FOLDER --core NAME                       # ordinary code around a core
 python3 $L sabotage changes.txt --tests '*null checks*'   # break the plugin, see if its tests notice
@@ -108,7 +110,31 @@ Removing rules cannot show that a rule is **missing**. Only an attacker finds th
 
 ## Method 5: break the plugin
 
-`sabotage` applies each change to a copy of the plugin and runs the tests you name, those of the compiler plugin or of another part (`--task :korrekt-pipeline:test`). `NOT NOTICED` means that a test is missing or that the rule is superfluous. Do it for every new rule. Name tests narrowly, all of them take minutes per change.
+`sabotage` applies each change to a copy of the plugin and runs the tests you name, those of the compiler plugin or of another part (`--task :korrekt-pipeline:test`, or `--task :korrekt-viper:korrekt-viper-checker:test` for a nested one). `NOT NOTICED` means that a test is missing or that the rule is superfluous. Do it for every new rule. Name tests narrowly, all of them take minutes per change.
+
+## The Viper backend
+
+`translator=viper` chooses it, and methods 3, 4 and 5 work with it as they are (`prove`, `marks`, `sabotage`). For a change in `prelude.vpr`, name tests that prove something with it, such as `*ViperLoopsTest*`. Methods 1 and 2 do not: generated Viper cannot be executed, so `compare` and `fuzz` have nothing to run. **The JVM is still the reference.** Its results become claims:
+
+```sh
+python3 .claude/skills/korrekt-attack/scripts/jvm.py Odd.kt --numbers -3,-1,0,1,2,5
+```
+
+It runs every `fun f(a: Int, b: Int): Int { … }` without a contract that nothing else in the file calls (the result can also be a `Long` or a `Boolean`) for all pairs of these numbers, and proves two programs: in one, each function promises what the JVM returned, in the other one, something else. `PROVED AGAINST THE JVM` is the find. `NOT PROVED` is one too, or only a proof that Z3 does not find. To keep the second kind rare:
+- Small functions, a few in a file. Random programs of the generators are too much for it: their helper functions have no `ensures`, or the time limit ends the run.
+- A function that the tested one calls is a single expression without recursion, or has an `ensures` that says its exact value. `number` from method 1 needs `ensures { r: Int -> r == (if (x != null) 3 else if (n > 3) 1 else 2) }`.
+- The invariant of a loop says the exact values too.
+- `no run of the model gets past` is no difference: the JVM wraps around there, and the model reports the overflow.
+
+Where to look, with a false claim and its true twin for each:
+
+- **Ask both backends.** A false claim that one of them proves is a mistake in that one, and if both do, in a stage that they share. If they reject different lines, one misreads something, or only does not find a proof.
+- **A contradiction in the axioms** proves everything. Write a core with every kind of class (recursive, nullable, a sealed hierarchy with one case, value classes), and prove it with `set=viper.smoke=true`: that puts `false` at the end of each proof, and every one has to fail, unless its own conditions contradict each other. In a copy of `Gen.vpr`, write `assert false` behind terms that no Kotlin code makes, such as a property of another case, and run it with the command in `command.txt`.
+- **The same code twice.** A function is a method with checks, and a fact that the proofs of others use. Call it from a contract, with arguments for which its code does not return, with a `return` in the middle, when it changes an object. `set=viper.selfcheck=true` compares the two for its own arguments.
+- **Something that only has the right name.** Functions of your own called `repeat`, `let` or `compareTo`, in another module, or static methods of a Java class. Names that differ only in `_`, `$` or a digit.
+- **Code that runs and that nobody wrote a call for.** Getters that a case overrides, `init` in an object, default values, what the compiler adds or leaves out because of an annotation, an option or a `contract { }`. The model has only what it sees in the core.
+- **What a loop forgets**: a variable, a part of an object, or a remembered `null` check that changes only in one branch, after a `break`, or in an inner loop.
+- **The checker.** Every way to lose a "no": a Silicon that is stopped, dies or writes half a line, two builds in one directory, a kept result for another program, a claim that fails in only one of the two attempts. Compare the last line of `attempts.txt` with what the build says.
 
 ## Known and accepted
 
@@ -116,6 +142,7 @@ Don't report these as finds. Do report it if one of them is worse than described
 - Contradictory conditions prove everything: `requires { x > 3 && x < 3 }` with `ensures { false }`. Nobody can call the function, but there is no warning either.
 - `@Trusted` functions, `@Portable` on a class, Java code, libraries, tests, and modules without the plugin are not checked.
 - Two locks can block each other, and `look` followed by `change` is not one step.
+- Java code in another module can call what is `internal` in the core, past its `requires` or an `init` check.
 - Stack and memory: a recursion that is proved to end can still overflow the stack.
 - `.lean` files run with your permissions and could forge stored results.
 
@@ -124,8 +151,8 @@ Don't report these as finds. Do report it if one of them is worse than described
 1. **Make it small**, and write down the false claim that is proved. "Lean and the JVM differ" is a hint, the accepted false claim is the evidence.
 2. **Since when?** `git log -S` on the line that causes it. If it is old, ask why nothing noticed, and fix that as well: usually a generator lacks a feature.
 3. **Look for its siblings**: the same mistake with `is` instead of `null`, `when` instead of `if`, in lambdas, in loops.
-4. Fix it, then see that the new tests fail without the fix. Tests: the false claims with their true twins (`rejected(…)` in `PluginTest.kt`), and the feature in a generator and its stored programs (`src/test/data/diff…`).
-5. **Prove all samples again from scratch**, because earlier results may have relied on it: `cd korrekt-gradle && ./gradlew --rerun-tasks --no-build-cache -Pkorrekt.reuse=false korrektVerify test jvmTest`.
+4. Fix it, then see that the new tests fail without the fix. Tests: the false claims with their true twins (`rejected(…)` in `PluginTest.kt`), and the feature in a generator and its stored programs (`src/test/data/diff…`). `ViperPluginTest` runs the tests of `PluginTest` with Viper too. A program that only matters for Viper goes to `src/test/programs`, with its recorded answer.
+5. **Prove all samples again from scratch**, because earlier results may have relied on it: `cd korrekt-gradle && ./gradlew --rerun-tasks --no-build-cache -Pkorrekt.reuse=false korrektVerify test jvmTest`, and with `-Pkorrekt.translator=viper` if that backend was wrong.
 6. Add it to "What you have to trust" in the tooling README, with how it was found and whether a sample was affected.
 
 **Tell the user** first what is false and could be proved, then since when and which of their results are affected. Do not hide it in a list of improvements. If you found nothing, say what you tried and how much of it, not that korrekt is correct.

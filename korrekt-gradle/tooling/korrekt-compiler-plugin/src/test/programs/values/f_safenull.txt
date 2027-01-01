@@ -1,0 +1,3 @@
+f_safenull.kt:12:47: error: [korrekt] cannot prove in safe2F: ensures of safe2F
+f_safenull.kt:15:50: error: [korrekt] cannot prove in safe12F: ensures of safe12F
+f_safenull.kt:18:50: error: [korrekt] cannot prove in safe14F: ensures of safe14F

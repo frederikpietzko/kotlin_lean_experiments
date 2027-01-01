@@ -1,0 +1,22 @@
+21 functions proved (21 automatically, 0 by hand)
+  g.seven       automatically
+  g.useSevenT   automatically
+  g.c0          automatically
+  g.k0          automatically
+  g.useC0T      automatically
+  g.unitT       automatically
+  g.callUnitT   automatically
+  g.boolFn      automatically
+  g.useBoolT    automatically
+  g.unitValT    automatically
+  g.sq          automatically
+  g.extT        automatically
+  g.dfl         automatically
+  g.dflT        automatically
+  g.boolParamT  automatically
+  g.exprBodyT   automatically
+  g.whenOverT   automatically
+  g.midT        automatically
+  g.shortT      automatically
+  g.requireT    automatically
+  g.errorT      automatically

@@ -1,0 +1,5 @@
+c_range.kt:14:25: error: [korrekt] cannot prove in inRewrittenBad: ensures of inRewrittenBad
+c_range.kt:26:29: error: [korrekt] cannot prove in inUntilBad: ensures of inUntilBad
+c_range.kt:37:29: error: [korrekt] cannot prove in notInBad: ensures of notInBad
+c_range.kt:52:25: error: [korrekt] cannot prove in clauseInBad: ensures of clauseInBad
+c_range.kt:53:25: error: [korrekt] cannot prove in clauseInBad: ensures of clauseInBad

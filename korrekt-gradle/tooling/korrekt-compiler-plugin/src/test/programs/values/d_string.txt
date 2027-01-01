@@ -1,0 +1,7 @@
+d_string.kt:6:49: error: [korrekt] cannot prove in helloBad: ensures of helloBad
+d_string.kt:9:58: error: [korrekt] cannot prove in pickBad: ensures of pickBad
+d_string.kt:11:70: error: [korrekt] cannot prove in sameBad: ensures of sameBad
+d_string.kt:12:75: error: [korrekt] cannot prove in differentBad: ensures of differentBad
+d_string.kt:15:59: error: [korrekt] cannot prove in differentTextBad: ensures of differentTextBad
+d_string.kt:18:57: error: [korrekt] cannot prove in optBad: ensures of optBad
+d_string.kt:22:53: error: [korrekt] cannot prove in useNameBad: ensures of useNameBad

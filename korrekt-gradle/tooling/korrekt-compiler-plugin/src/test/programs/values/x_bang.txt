@@ -1,0 +1,2 @@
+x_bang.kt:9:51: error: [korrekt] cannot prove in namedBad: ensures of namedBad
+x_bang.kt:11:49: error: [korrekt] cannot prove in plainBad: ensures of plainBad

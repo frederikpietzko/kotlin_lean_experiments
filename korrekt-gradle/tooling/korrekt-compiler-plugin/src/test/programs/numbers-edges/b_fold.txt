@@ -1,0 +1,4 @@
+b_fold.kt:5:56: error: [korrekt] cannot prove in foldF: overflow
+b_fold.kt:6:57: error: [korrekt] cannot prove in fold2F: overflow
+b_fold.kt:7:58: error: [korrekt] cannot prove in fold3F: overflow
+b_fold.kt:8:60: error: [korrekt] cannot prove in fold4F: overflow

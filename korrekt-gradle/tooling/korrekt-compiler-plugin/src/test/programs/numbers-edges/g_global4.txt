@@ -1,0 +1,1 @@
+g_global4.kt:5:14: error: [korrekt] outside the strict core: core class Box may only have properties, final functions and computed properties

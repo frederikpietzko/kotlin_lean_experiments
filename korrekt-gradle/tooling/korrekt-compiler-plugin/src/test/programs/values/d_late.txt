@@ -1,0 +1,5 @@
+d_late.kt:8:57: error: [korrekt] cannot prove in Sum (init): overflow
+d_late.kt:12:54: error: [korrekt] cannot prove in useSmallBad: ensures of useSmallBad
+d_late.kt:14:40: error: [korrekt] cannot prove in mkSmallBad: init check of Small
+d_late.kt:17:44: error: [korrekt] cannot prove in mkBoundedBad: init check of Bounded
+d_late.kt:19:53: error: [korrekt] cannot prove in holderBad: ensures of holderBad

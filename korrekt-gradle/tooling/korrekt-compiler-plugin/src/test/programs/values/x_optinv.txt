@@ -1,0 +1,8 @@
+x_optinv.kt:13:55: error: [korrekt] cannot prove in exFails: ensures of exFails
+x_optinv.kt:14:56: error: [korrekt] cannot prove in ex2Fails: ensures of ex2Fails
+x_optinv.kt:15:56: error: [korrekt] cannot prove in ex3Fails: ensures of ex3Fails
+x_optinv.kt:16:56: error: [korrekt] cannot prove in ex4Fails: ensures of ex4Fails
+x_optinv.kt:17:52: error: [korrekt] cannot prove in litBuiltFails: init check of Lit
+x_optinv.kt:18:65: error: [korrekt] cannot prove in programFails: ensures of programFails
+x_optinv.kt:19:69: error: [korrekt] cannot prove in programRestFails: ensures of programRestFails
+x_optinv.kt:20:56: error: [korrekt] cannot prove in programBuiltFails: init check of Program

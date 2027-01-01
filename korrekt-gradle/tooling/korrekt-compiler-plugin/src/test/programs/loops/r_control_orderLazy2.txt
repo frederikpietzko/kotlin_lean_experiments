@@ -1,0 +1,10 @@
+r_control_orderLazy2.kt:4:43: error: [korrekt] cannot prove in lzA: require
+r_control_orderLazy2.kt:5:50: error: [korrekt] cannot prove in lzB: overflow
+r_control_orderLazy2.kt:5:43: error: [korrekt] cannot prove in lzB: check
+r_control_orderLazy2.kt:6:51: error: [korrekt] cannot prove in lzC: overflow
+r_control_orderLazy2.kt:6:50: error: [korrekt] cannot prove in lzC: overflow
+r_control_orderLazy2.kt:6:65: error: [korrekt] cannot prove in lzC: overflow
+r_control_orderLazy2.kt:7:114: error: [korrekt] cannot prove in lzD: overflow
+r_control_orderLazy2.kt:7:114: error: [korrekt] cannot prove in lzD: overflow
+r_control_orderLazy2.kt:7:71: error: [korrekt] cannot prove in lzD: overflow
+r_control_orderLazy2.kt:7:98: error: [korrekt] cannot prove in lzD: overflow

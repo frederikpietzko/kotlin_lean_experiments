@@ -6,13 +6,15 @@ Three artifacts are all that a build sees, all with version 0.1.0:
 |---|---|
 | `korrekt-gradle-plugin` (id `dev.korrekt`) | Sets everything up. The only one you mention in a build |
 | `korrekt-api` | The contract functions, `Guarded` and `parallel`, for JVM, iOS, macOS, Linux and Windows. Added to your dependencies by the plugin |
-| `korrekt-compiler-plugin` | Translates the core to Lean, runs the proofs, reports errors, removes the contracts from the compiled code. It brings eight more artifacts with it, one for each of its parts: [a pipeline whose steps can be exchanged](#how-the-plugin-is-built) |
+| `korrekt-compiler-plugin` | Translates the core for a prover, Lean or [Viper](#the-viper-backend), runs the proofs, reports errors, removes the contracts from the compiled code. It brings eleven more artifacts with it, one for each of its parts: [a pipeline whose steps can be exchanged](#how-the-plugin-is-built) |
 
 ## Use it in your build
 
 You need Kotlin **2.5.0** exactly, and the local repository from `./gradlew -p tooling publish`.
 
-The proofs need Lean **4.37.1** exactly, and nobody has to install it. If it is on the machine, for example from `mise use lean@4.37.1` or `elan toolchain install leanprover/lean4:v4.37.1`, the build finds it. If not, the first build that has something to prove fetches it from the releases of Lean on GitHub: about 1 GB to download and 3.5 GB on disk in `~/.korrekt`, once for each machine. This works on macOS and Linux. A build with `--offline` fetches nothing, and says what is missing.
+Lean does the proofs, unless you choose Viper. They need Lean **4.37.1** exactly, and nobody has to install it. If it is on the machine, for example from `mise use lean@4.37.1` or `elan toolchain install leanprover/lean4:v4.37.1`, the build finds it. If not, the first build that has something to prove fetches it from the releases of Lean on GitHub: about 1 GB to download and 3.5 GB on disk in `~/.korrekt`, once for each machine. This works on macOS and Linux. A build with `--offline` fetches nothing, and says what is missing.
+
+**Viper instead of Lean:** `./gradlew build -Pkorrekt.translator=viper`, or the line `korrekt.translator=viper` in `gradle.properties`. The build then needs no Lean, but release **26.08** of the Viper tools, with the verifier Silicon and Z3 4.16.0. It fetches them from GitHub in the same way: about 120 MB to download and 190 MB on disk in `~/.korrekt`. There are archives for macOS, and for Linux and Windows on Intel, none for Linux on ARM. For a build without network, let a build with network fetch them first, or unpack the release yourself and name its directory (`korrekt.viperHome`). What is different with Viper is in [a section of its own](#the-viper-backend).
 
 ```kotlin
 // settings.gradle.kts
@@ -37,7 +39,7 @@ korrekt {                                // everything in here is optional
 // app/build.gradle.kts, if the app uses objects of the core that change
 plugins { kotlin("jvm"); id("dev.korrekt") }
 
-korrekt { core = false }                 // nothing to prove, no Lean, but one thread at a time (see below)
+korrekt { core = false }                 // nothing to prove, no prover, but one thread at a time (see below)
 ```
 
 Every compilation of the module now includes the proofs. `./gradlew korrektVerify` also shows how each function was proved.
@@ -46,10 +48,12 @@ Every compilation of the module now includes the proofs. `./gradlew korrektVerif
 |---|---|
 | `-Pkorrekt.verify=false` | Compiles without proofs and prints a warning |
 | `-Pkorrekt.reuse=false` | Proves again instead of trusting earlier results in `.gradle/korrekt` |
-| `-Pkorrekt.timeout=30` | Stops the automatic proofs after 30 seconds instead of five minutes, and says which functions are not finished, with a counterexample if there is one. Useful while you work: a wrong claim often takes much longer than a right one |
+| `-Pkorrekt.timeout=30` | Stops the automatic proofs after 30 seconds instead of five minutes, and says which functions are not finished, with a counterexample if Lean has one. Useful while you work: a wrong claim often takes much longer than a right one |
 | `-Pkorrekt.leanHome=…` or `LEAN_HOME` | Where Lean is. Otherwise mise, elan and `PATH` are searched for Lean 4.37.1, and if it is nowhere, the build fetches it |
+| `-Pkorrekt.translator=viper` | Viper does the proofs. With `lean,viper` both do them, and both have to prove everything. [A translator of your own](#trying-another-prover) is named here too |
+| `-Pkorrekt.checker=…` | Who decides the claims, if it is not the checker that belongs to the translator |
+| `-Pkorrekt.viperHome=…` or `VIPER_HOME` | Where the Viper tools are: the directory with `backends` and `z3` in it. No other place is searched. Another version of Silicon or Z3 is refused |
 | `-Pkorrekt.tools=…` | Where the build keeps what it fetches itself, instead of `~/.korrekt` |
-| `-Pkorrekt.translator=…`, `-Pkorrekt.checker=…` | Who writes the claims and who decides them, if not Lean: [parts of your own](#trying-another-prover) |
 
 ## Contracts
 
@@ -88,9 +92,9 @@ for (i in 0 until n) {
 
 ### When a proof fails
 
-1. **There is a counterexample.** The code or the contract is wrong. The input is shown in the message.
+1. **There is a counterexample.** The code or the contract is wrong. The input is shown in the message. Only the Lean backend looks for one.
 2. **There is none.** The claim may still be true. In this order: make the contract of a called function stronger, split the function, write the claim with inequalities instead of `if`, add an invariant.
-3. **Write the proof yourself**, in `Foo.lean` next to `Foo.kt`, as `theorem my.pkg.myFunction.proof : my.pkg.myFunction.Obligation`. The generated Lean code to look at is in `build/korrekt/<target>/Gen.lean`. [This is the example](../samples/ktor/core/src/main/kotlin/gate/core/TokenBucket.lean).
+3. **Write the proof yourself**, only with Lean, in `Foo.lean` next to `Foo.kt`, as `theorem my.pkg.myFunction.proof : my.pkg.myFunction.Obligation`. The generated Lean code to look at is in `build/korrekt/<target>/Gen.lean`. [This is the example](../samples/ktor/core/src/main/kotlin/gate/core/TokenBucket.lean).
 
 ## Objects that change
 
@@ -272,20 +276,111 @@ Each line was tried out. Everything in the right column gives a compile error wi
 | Contracts | everything above, calls to other core functions | "for all x in …" (use a loop or a law) |
 | Files | `const val` | other top-level properties |
 
-`expect`/`actual` in the core has not been tried.
+`expect`/`actual` in the core has not been tried. With Viper, [some more](#what-it-refuses-that-lean-accepts) is refused.
+
+## The Viper backend
+
+[Viper](https://viper.ethz.ch) is a language for programs with claims. Its verifier Silicon asks the solver Z3 whether each claim holds. The stages in front of the translation are the same as for Lean: what a core may consist of, lambdas, who owns what, the order of the proofs. A claim that fails is reported with the same words at the same place. Neither backend proves everything that the other one does.
+
+- **One claim for each check.** In the generated program, `Gen.vpr`, each function is a method, and each check is one line `assert …   // File.kt:3:5 overflow`. Objects are values there, as in Lean.
+- **Two attempts.** What a proof knows about the code of other functions can be what it needs, or too much for Z3. So a function that is not proved gets a second run without the lines that say it, or with them if they were left out at first. Only a check that fails in every attempt is an error. The time limit (`-Pkorrekt.timeout`) is for both runs together, and a run that it stops proves nothing.
+- **No counterexamples.** An error shows the claim as it is in `Gen.vpr`, and no input for which it fails.
+- **No proofs by hand.** `.lean` files are ignored, and nothing takes their place. If a true claim is not proved, change the contracts or split the function.
+
+What a build leaves in `build/korrekt/<target>`:
+
+| File | What is in it |
+|---|---|
+| `Gen.vpr` | The program: a model of the numbers, one of the classes, what each function promises and does, then a method for each proof |
+| `attempts.txt` | What each run tried and which lines failed. The last line is the result. **Read it first when something is not proved** |
+| `checks.txt` | For each line with a claim: its method, and the place and the check in the Kotlin code |
+| `command.txt`, `silicon.txt`, `silicon-errors.txt` | How Silicon was started, and what it said. For the second attempt `command-2.txt` and so on |
+| `Gen-1.vpr`, `Gen-2.vpr` | What an attempt ran, if it was not the text of `Gen.vpr`. The lines have the same numbers |
+
+If the result of an earlier build is used again, only `Gen.vpr` and `checks.txt` are there.
+
+These settings are [compiler arguments](#trying-another-prover), for example `freeCompilerArgs.addAll("-P", "plugin:dev.korrekt:set=viper.limit=1000")`. A name that does not exist is an error, and a result is only used again if it was proved with the same settings.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `viper.limit` | 300 | How much Z3 may work on one claim, in units of 10,000 of its steps. Steps and not time, so the machine makes no difference. 0 is no limit |
+| `viper.check` | 100 | The same for the questions in between, such as whether a branch can be reached at all |
+| `viper.verifiers` | 1 | How many functions are proved at the same time. With more than one, a claim close to the limit can be proved in one build and not in the next |
+| `viper.solver` | `smt.arith.solver=6` | Options for Z3, with spaces in between |
+| `viper.jvm` | | Options for the JVM that runs Silicon, such as `-Xmx4g`. It is the Java that runs the compiler |
+| `viper.def.limit` | 10000 | A function whose code has more parts than this is known to other proofs by its contract only |
+| `viper.chain` | true | With `false`, a proof knows less about the functions that the contract of a called function mentions |
+| `viper.smoke` | false | Each proof also claims `false` at its end. So every function has to be reported, with `smoke`. One that is not has conditions that nothing satisfies, or the axioms contradict each other |
+| `viper.selfcheck` | false | Each proof also claims that what other proofs know about the code of the function is what the code does |
+
+### What it refuses that Lean accepts
+
+Each line was tried with both backends, and so was the way around it. The reasons: the translation does not know the feature, or the JVM runs code there that nobody checks. That Lean accepts a program of this table does not mean that its proof is right: some of them are [known errors](#what-you-have-to-trust).
+
+| Refused | Write instead |
+|---|---|
+| An `enum class` as a case of a sealed hierarchy | `data class Refused(val why: Reason) : Answer` |
+| A class with a `var` as a case of a sealed hierarchy | A data class with `val`s. The [subset](#the-kotlin-subset) has no such `var` for Lean either, but Lean does not refuse it |
+| A sealed class with a constructor parameter, `sealed class Shape(val sides: Int)` | The property in every case, or a function with `when` |
+| A property of a sealed class that a case can override (`open val`) | An extension property with `when (this)` |
+| `data class Wrap(val n: Int) : Shape by Circle(1)` | The class without `by`, or `by` a property: `data class Wrap(val inner: Circle) : Shape by inner` |
+| `init { … }` in an object or an enum class | The check in the functions that use it |
+| `val one: Int = 1` in the body of an enum class | `val one: Int get() = 1` |
+| An enum class that implements an interface from outside the core | The enum class without it |
+| A call that changes an object, in the initial value of a property | The change in the function that creates the new object |
+| A range test that changes its own range, `x-- in 0..x` | `val before = x--` first |
+| `val g = { y: Int -> c.v }`, if `c` is a local `var` and its object can change | `val v = c.v` first, and `v` in the lambda |
+| A call that changes an object, behind a `return` | Nothing, it never runs |
+| A loop variable with another type than `Int`, `for (i: Number in 0 until n)` | `for (i in 0 until n)` |
+| A statement that is only the name of an object from outside the core, `Int;` | Nothing |
+| A label directly in front of a call, `here@id(x)`, which Kotlin reads as an annotation | `here@ id(x)` |
+| A clause in the wrong place: `ensures` in a loop, `invariant` outside of one, a second `decreases` | The clause where it belongs |
+| Kotlin's own `contract { returns(true) implies … }` | `ensures`, and the test once more at the caller |
+| A call of a function of your own that is called `requires`, `ensures`, `invariant`, `decreases` or `old` | Another name |
+| A function of your own called `invoke` whose first argument is a function | Another name |
+| A file of the module in the package `korrekt`, or in one below it such as `korrekt.mine` | Another package |
+| `@Suppress` for an error, or with a constant as its text | `@Suppress` for warnings, written out |
+| `@JvmField var`, and `@JvmName` on a function that takes a value class | The declaration without it |
+| `@Trusted g: (Int) -> Answer`, because Java can return `null` | `(Int) -> Answer?`. Numbers, `Boolean` and value classes are fine |
+| Java files in the module, with `totalBoundary` | A module of their own |
+| Java files in the package of the core, also without `totalBoundary`. The same for the packages `kotlin`, `korrekt`, `kotlinx.coroutines`, `kotlinx.atomicfu` and `org.slf4j`, and those below them | Another package |
+| Sealed types with a `jvmTarget` below 17, and the compiler option `-Xno-param-assertions` | 17 or higher, and the build without the option |
+
+**Accepted, but not proved:** a contract with the value of a recursive function for a fixed argument, `ensures { r: Int -> r == down(2) }`, if `down` has no `ensures`. With an `ensures` that says what `down` returns, Viper proves the contract. Lean is the other way round: it proves the contract without that `ensures`, and not with it.
+
+### Where the messages differ
+
+For a wrong claim, both backends name the same check at the same place, in the same words. These differences are left:
+
+| What | Lean | Viper |
+|---|---|---|
+| The lines below a message | The goal in the language of Lean, and a counterexample if it found one | The claim as it is in `Gen.vpr` |
+| A claim that fails on several ways through a function | One message for each way, so the same line can come twice | One message |
+| Several failed checks in one function | In the order of Lean's goals | In the order of the code. Both show four at most, and with more than four these can be different ones |
+| A check behind one that failed already | Can be reported too | Is not: the check in front of it ends every run that would fail here |
+| A function for which Lean's automation gives up early | Reported at its first line, with the words of the tactic | The check, at its place |
+| A core with types only, and no function | An error: there is nothing to check | `0 functions proved` |
+| Some valid programs that the Lean translator does not expect ([list](known-bugs/README.md#crashes-and-internal-errors)) | `internal error`, or an exception | Proved, or refused with a message |
 
 ## What you have to trust
 
-**Checked independently:** the statements are fixed before any hand-written Lean runs. At the end, Lean's `comparator` replays all proofs in a fresh kernel, compares the statements, and allows only Lean's three standard axioms. Five test cases try to cheat (`sorry`, own axioms, changed statements, a forged proof term), and all are rejected.
+**With Lean, checked independently:** the statements are fixed before any hand-written Lean runs. At the end, Lean's `comparator` replays all proofs in a fresh kernel, compares the statements, and allows only Lean's three standard axioms. Five test cases try to cheat (`sorry`, own axioms, changed statements, a forged proof term), and all are rejected.
 
 **Has to be right:**
 - **The translation from Kotlin to Lean**: what every translator builds on (`korrekt-frontend` and `korrekt-subset`, about 1,400 lines of Kotlin), the translator itself (`korrekt-lean-translator`, about 1,500 lines), and the model in Lean (800 lines). If it misreads Kotlin, a proof is about different code. Tests compare it with the JVM on about 154,000 calls. The only differences are the 1,021 calls where the JVM wraps around, which the model reports as an overflow on purpose.
 - **The ownership check** (`korrekt-ownership`, another 600 lines of Kotlin). In Lean, objects are values without an identity. If the check allowed a second reference to something that changes, a false statement could be proved. More on that below.
 - **The checks for several threads** (`korrekt-threads`, 490 lines of Kotlin), and `Guarded` and `parallel` themselves (240 lines). If they let something through, two threads could use an object at the same time, and the proofs would say nothing about the result.
 - **The pipeline and the Lean checker** (`korrekt-pipeline`, `korrekt-compiler-plugin` and `korrekt-lean-checker`, about 1,100 lines of Kotlin). If a check did not run, if the build went on after an error, or if a "no" of Lean got lost on the way, unproved code would compile. So the pipeline stops after the first stage with an error, a checker that says no without a reason counts as an error, and a list of steps in which nobody decides the claims can neither write a report nor take the contracts out of the code. Broken on purpose: 43 conditions of the pipeline and of its list of steps were removed or changed, one at a time. The tests notice 41 of them. The other two cannot be seen from outside: one puts the code back as it was written when a build has failed, and one leaves out warnings that the compiler hides anyway when there are errors.
+- **With Viper, more than that**, and nothing checks it independently:
+  - *Silicon and Z3.* Lean leaves a proof that a small kernel can check again. Silicon leaves a yes. If it or Z3 is wrong, something false is proved, and nobody notices. The two are large programs.
+  - *The axioms.* The model of the numbers (`prelude.vpr`, 83 lines) and what the translator writes about classes and functions are axioms, not definitions as in Lean. If two of them contradict each other, everything is proved. So each program also has methods that claim `false`: one for the axioms alone, and one for each class, in a sealed hierarchy for each case. If one of them is proved, the build fails with `internal error`. That finds a contradiction only if Silicon finds it there, and these methods do not use what is said about functions. `viper.smoke` looks there, and is off in a normal build.
+  - *The translator and the checker* (`korrekt-viper-translator`, about 5,100 lines of Kotlin, and `korrekt-viper-checker`, about 900) in place of those for Lean.
+  - *The comparison with the JVM is weaker.* The generated Lean is a program that runs, and the generated Viper is not. So the results of the JVM have to become claims: each right one has to be proved, and each wrong one rejected. The script `jvm.py` of the skill `korrekt-attack` does that for small functions. 222 small programs, most of them with a false claim or something that has to be refused, have [a recorded answer](korrekt-compiler-plugin/src/test/programs/README.md).
 - **Everything else on the class path of the compiler plugin.** A translator, checker, check or extension [of your own](#trying-another-prover) is part of the verdict. What is proved with another checker is what that checker says.
-- Lean's kernel, the Kotlin compiler after the plugin, and the machine. A Lean that the build fetches itself is the release that the tests ran with, or the build fails: the archive is compared with a SHA-256 hash that is part of the plugin before anything of it is unpacked. A Lean that you name with `LEAN_HOME` is only asked for its version.
+- Lean's kernel, the Kotlin compiler after the plugin, and the machine. What the build fetches itself, Lean or the Viper tools, is the release that the tests ran with, or the build fails: the archive is compared with a SHA-256 hash that is part of the plugin before anything of it is unpacked. A Lean or a Silicon and Z3 that you name yourself are only asked for their version.
 - **Your contracts.** The tool proves what you wrote, not what you meant.
+
+**Known errors** of the Lean backend and of the stages that all backends share are in [known-bugs](known-bugs/README.md), each with a program and with what the Viper backend does with it. With almost half of them, Lean proves something false. The Viper backend does not prove these, with one exception: a call from Java past a `requires` or an `init` check, see "Unverified callers" below. One example: in `val g = { y: Int -> c.v }` with a local `var c`, the model reads the object that `c` is where the lambda is written, and the JVM the one that it is when the lambda runs. Lean proves a wrong value there, and the Viper backend refuses the lambda.
 
 **How the ownership check was tested.** This is the youngest and most delicate part, and nobody has proved it.
 
@@ -313,7 +408,7 @@ After that many finds in one day, more are to be expected, above all in the chec
 
 **Proof files are programs.** A `.lean` file runs on the build machine with your permissions, without a sandbox, and could for example forge the stored results. Review `.lean` files from others like build scripts, before you build. In CI, use a clean checkout and `-Pkorrekt.reuse=false`.
 
-**Unverified callers** are kept in check by four rules: public functions must work for all arguments (`totalBoundary`), they cannot take over mutable objects or hand out inner ones, `init` checks stay in the compiled code, and Kotlin's null checks stay as well. If only a package is verified, the first two rules also apply to everything `internal` that the rest of the module uses. This does not stop code that creates objects without calling the constructor, as some reflection-based libraries (Gson) can do.
+**Unverified callers** are kept in check by four rules: public functions must work for all arguments (`totalBoundary`), they cannot take over mutable objects or hand out inner ones, `init` checks stay in the compiled code, and Kotlin's null checks stay as well. If only a package is verified, the first two rules also apply to everything `internal` that the rest of the module uses. This does not stop code that creates objects without calling the constructor, as some reflection-based libraries (Gson) can do. And it does not stop Java in another module: Java does not know `internal`, so it can call such a function past its `requires`, or a setter past the `init` check. With both backends, what is proved is then wrong.
 
 ## Behaviour in a build
 
@@ -322,10 +417,11 @@ After that many finds in one day, more are to be expected, above all in the chec
 - In a multiplatform module every target is verified. The targets share the result if the code is the same.
 - Test source sets are not verified.
 - Limits per proof step are counted in work, not in time, so the result does not depend on how busy the machine is. Exception: the automatic proofs of a module are stopped after five minutes (`-Pkorrekt.timeout`). The message then names every function whose proof was not finished.
+- Lean and Viper keep their results apart, so switching between them proves an unchanged core once with each.
 
 ## How the plugin is built
 
-The compiler plugin is a pipeline: a list of stages, and in each stage a list of steps that do not need each other's results. After a stage in which a step reported an error, the pipeline stops. So the first mistakes of a program are reported first, a translator only sees a core that has passed every check before it, and the compiled code is only changed when everything is proved.
+The compiler plugin is a pipeline: a list of stages, and in each stage a list of steps that do not need each other's results. After a stage in which a step reported an error, the pipeline stops. So the first mistakes of a program are reported first, a translator only sees a core that has passed every check before it, and the compiled code is only changed when everything is proved. With Viper, the steps that are called `lean …` here are called `viper …`.
 
 | Stage | Steps | What happens |
 |---|---|---|
@@ -344,7 +440,7 @@ The compiler plugin is a pipeline: a list of stages, and in each stage a list of
 
 A module with `core = false` has only the stages `threads` and `report`.
 
-Each part is a Gradle project and an artifact of its own. Three of them never see the compiler: they are plain Kotlin, and a checker needs nothing else.
+Each part is a Gradle project and an artifact of its own. Five of them never see the compiler: they are plain Kotlin, and a checker needs nothing else.
 
 | Module | What is in it | Reads the compiler's tree of the program |
 |---|---|---|
@@ -356,17 +452,20 @@ Each part is a Gradle project and an artifact of its own. Three of them never se
 | `korrekt-lean` | What the next two agree on: the form of a Lean problem, and the runtime `Rt.lean` | no |
 | `korrekt-lean/korrekt-lean-translator` | `lean declarations`, `lean types`, `lean translation` | yes |
 | `korrekt-lean/korrekt-lean-checker` | `lean proof`: runs Lean, and turns its answers into errors at the right place in the Kotlin code | no |
+| `korrekt-viper` | What the next two agree on: the form of a Viper problem, and the model of the numbers `prelude.vpr` | no |
+| `korrekt-viper/korrekt-viper-translator` | `viper declarations`, `viper types`, `viper translation` | yes |
+| `korrekt-viper/korrekt-viper-checker` | `viper proof`: runs Silicon, at most twice, and finds the Kotlin code for each line that failed | no |
 | `korrekt-compiler-plugin` | The options, the list above (`Standard.kt`), and the steps of `code` | yes |
 
 Steps hand their results to each other under keys, such as `CORE`, `PROGRAM` and `PROBLEMS`, and each step says which ones it needs and provides. A list of steps that does not fit together fails before anything runs. Steps that read the compiler's tree of the program run one after the other, in the order of the list, because that tree is not made for several threads. A step that only works with text, files and processes says `concurrent`, and runs at the same time as its neighbours: checkers do. Messages come in the order of the list all the same, so a build says the same thing every time.
 
 ### Trying another prover
 
-Four kinds of parts are found on the class path of the compiler plugin, with `java.util.ServiceLoader`. So a jar next to the plugin is enough, and nothing in korrekt has to change.
+Four kinds of parts are found on the class path of the compiler plugin, with `java.util.ServiceLoader`. So a jar next to the plugin is enough, and nothing in korrekt has to change. **`korrekt-viper` is the worked example**: a translator and a checker that are found in this way. Only its place in the build is special: it comes with the plugin, and has an option of its own for its tools.
 
 | Interface | In | Task | Chosen |
 |---|---|---|---|
-| `korrekt.frontend.Translator` | `korrekt-frontend` | Writes a `Problem` about a core: for Lean, Rocq, Viper or an SMT solver | by name, `-Pkorrekt.translator=a,b`. Default: `lean` |
+| `korrekt.frontend.Translator` | `korrekt-frontend` | Writes a `Problem` about a core: for Lean, Viper, Rocq or an SMT solver | by name, `-Pkorrekt.translator=a,b`. Default: `lean` |
 | `korrekt.pipeline.Checker` | `korrekt-pipeline` | Decides the problems of one `format` | by name, `-Pkorrekt.checker=a,b`. Default: the one that is called like the translator, otherwise the only one for its format |
 | `korrekt.pipeline.Check` | `korrekt-pipeline` | A step of your own, in the stage that it names | always |
 | `korrekt.pipeline.Extension` | `korrekt-pipeline` | Changes the list: replaces or removes steps, adds stages | always |
@@ -400,7 +499,7 @@ dependencies { kotlinCompilerPluginClasspath(project(":second")) }
 
 - **Several translators** each write a problem, and every problem needs a checker. **Several checkers** run at the same time, and every one has to accept. Then each pair works in a directory of its own, `build/korrekt/<target>/<checker>-<translator>`. A single pair works in `build/korrekt/<target>` itself.
 - **A translator** gets the `Program`: the core, who owns what in each function, what each function may change, the order of the definitions, and the contracts that each proof may use. It is asked three times, so that mistakes come in a helpful order: for the declarations, for the types, and for the whole problem. Whatever it does not understand completely has to fail, with `fail(element, "…")` inside of `run.guard(core, file) { … }`, and never be approximated.
-- **A checker** gets the problem and a directory. If it does not accept, it reports every reason with `run.error(…)`. If it reports none, the pipeline does: a "no" cannot look like a "yes". A prover that it needs should not have to be installed by hand: `run.settings.fetched.get("name-1.0-linux", "Name 1.0", Archive(url, sha256))` is the directory with the unpacked archive, fetched once for each machine and compared with the hash, as the checker `lean` does it.
+- **A checker** gets the problem and a directory. If it does not accept, it reports every reason with `run.error(…)`. If it reports none, the pipeline does: a "no" cannot look like a "yes". A prover that it needs should not have to be installed by hand: `run.settings.fetched.get("name-1.0-linux", "Name 1.0", Archive(url, sha256))` is the directory with the unpacked archive, fetched once for each machine and compared with the hash, as the checkers `lean` and `viper` do it.
 - **A check** is a `Step` with a `stage`. It finds the core under `CORE`, and the code of the whole module under `MODULE`.
 - **An extension** gets the list before it runs, and can for example put a faster check in front of the proofs: `pipeline.before("prove", Stage("quick", MyStep()))`.
 
@@ -417,9 +516,11 @@ The Gradle properties become the options `translator` and `checker` of the compi
 
 ## Tests
 
-`./gradlew -p tooling check` (about 3.5 minutes) runs
+`./gradlew -p tooling check` runs
 
-- 108 tests of the compiler plugin: correct code, wrong code, cheating proofs, 681 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, modules that use a core from another module, and which Lean the checker takes. Twelve of them exchange parts of the pipeline: other translators and checkers, several at once, a check and an extension, and combinations that do not fit,
+- 108 tests of the compiler plugin with the Lean backend: correct code, wrong code, cheating proofs, 681 lines that break a rule, names that are special in Lean, code outside of the subset, bytecode, comparison with the JVM, modules that use a core from another module, and which Lean the checker takes. Twelve of them exchange parts of the pipeline: other translators and checkers, several at once, a check and an extension, and combinations that do not fit,
+- 443 tests of the compiler plugin with the Viper backend. `ViperPluginTest` has 96 of the 108 once more, and skips 12 of them that are about Lean itself. `ViperProgramsTest` compiles the 222 programs in `src/test/programs` and compares what the compiler says with [the recorded answer](korrekt-compiler-plugin/src/test/programs/README.md). The other 124, in eleven classes `Viper…Test`, are false claims next to true ones, and what the backend refuses,
+- 89 tests of parts of the Viper translator, and 66 of its checker, with the real Silicon and with one that says what a test needs,
 - 34 tests of the pipeline itself, without a compiler: order, gates, steps at the same time, checkers that say no, and fetching a tool from a web server: once, only the right bytes, and never deleting through a link,
 - 10 tests of `Guarded` and `parallel` on the JVM, and 9 on native targets,
-- 12 tests of the Gradle plugin, which are separate builds with the published artifacts.
+- 14 tests of the Gradle plugin, which are separate builds with the published artifacts.

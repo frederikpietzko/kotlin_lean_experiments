@@ -1,0 +1,4 @@
+x_nullbang.kt:6:47: error: [korrekt] cannot prove in bang: CHECK_NOT_NULL
+x_nullbang.kt:7:68: error: [korrekt] cannot prove in bangClaim: CHECK_NOT_NULL
+x_nullbang.kt:8:73: error: [korrekt] cannot prove in bangUsed: CHECK_NOT_NULL
+x_nullbang.kt:9:42: error: [korrekt] cannot prove in bangStatement: CHECK_NOT_NULL

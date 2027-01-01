@@ -1,0 +1,2 @@
+Core.kt:9:12: error: [korrekt] outside the strict core: a function named invoke whose first argument is a function is not supported: it looks like the call of that function
+Core.kt:15:12: error: [korrekt] outside the strict core: a function named invoke whose first argument is a function is not supported: it looks like the call of that function

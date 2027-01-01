@@ -1,0 +1,2 @@
+t_down.kt:7:37: error: [korrekt] cannot prove in k1: ensures of k1
+t_down.kt:8:37: error: [korrekt] cannot prove in k2: ensures of k2

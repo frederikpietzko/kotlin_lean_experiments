@@ -1,0 +1,7 @@
+a_size.kt:12:1: error: [korrekt] cannot prove in unknownFails: obligation
+a_size.kt:13:1: error: [korrekt] cannot prove in equalFails: obligation
+a_size.kt:14:1: error: [korrekt] cannot prove in growFails: obligation
+a_size.kt:15:1: error: [korrekt] cannot prove in otherTreeFails: obligation
+a_size.kt:16:1: error: [korrekt] cannot prove in sameTreeFails: obligation
+a_size.kt:17:1: error: [korrekt] cannot prove in optFails: obligation
+a_size.kt:18:1: error: [korrekt] cannot prove in nullGrowFails: obligation

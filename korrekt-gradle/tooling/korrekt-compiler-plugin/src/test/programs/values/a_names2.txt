@@ -1,0 +1,3 @@
+a_names2.kt:17:64: error: [korrekt] cannot prove in bothApartFails: ensures of bothApartFails
+a_names2.kt:19:61: error: [korrekt] cannot prove in functionsSameFails: ensures of functionsSameFails
+a_names2.kt:21:78: error: [korrekt] cannot prove in classesSameFails: ensures of classesSameFails

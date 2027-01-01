@@ -1,0 +1,3 @@
+A.kt:12:65: error: [korrekt] cannot prove in twiceNullFails: ensures of twiceNullFails
+A.kt:13:65: error: [korrekt] cannot prove in twiceSomeFails: ensures of twiceSomeFails
+A.kt:14:65: error: [korrekt] cannot prove in twiceBothFails: ensures of twiceBothFails

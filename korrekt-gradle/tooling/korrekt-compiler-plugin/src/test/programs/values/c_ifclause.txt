@@ -1,0 +1,3 @@
+c_ifclause.kt:8:50: error: [korrekt] cannot prove in kindBad: ensures of kindBad
+c_ifclause.kt:10:50: error: [korrekt] cannot prove in sizeBad: ensures of sizeBad
+c_ifclause.kt:12:90: error: [korrekt] cannot prove in notCircleBad: ensures of notCircleBad

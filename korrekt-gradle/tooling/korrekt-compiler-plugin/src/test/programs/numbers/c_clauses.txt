@@ -1,0 +1,7 @@
+c_clauses.kt:7:44: error: [korrekt] cannot prove in cl2: ensures of cl2
+c_clauses.kt:8:44: error: [korrekt] cannot prove in cl3: ensures of cl3
+c_clauses.kt:10:60: error: [korrekt] cannot prove in cl5: ensures of cl5
+c_clauses.kt:11:61: error: [korrekt] cannot prove in cl5b: ensures of cl5b
+c_clauses.kt:14:44: error: [korrekt] cannot prove in cl8: ensures of cl8
+c_clauses.kt:16:54: error: [korrekt] cannot prove in cl10: ensures of cl10
+c_clauses.kt:22:61: error: [korrekt] cannot prove in cl16: ensures of cl16

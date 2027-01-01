@@ -1,0 +1,79 @@
+p_arith.kt:4:42: error: [korrekt] cannot prove in helper: overflow
+p_arith.kt:4:42: error: [korrekt] cannot prove in helper: overflow
+p_arith.kt:5:44: error: [korrekt] cannot prove in dflt: overflow
+p_arith.kt:6:87: error: [korrekt] cannot prove in fact: ensures of fact
+p_arith.kt:7:34: error: [korrekt] cannot prove in twiceExt: overflow
+p_arith.kt:8:46: error: [korrekt] cannot prove in plusExt: overflow
+p_arith.kt:8:39: error: [korrekt] cannot prove in plusExt: overflow
+p_arith.kt:11:40: error: [korrekt] cannot prove in pDiv: division
+p_arith.kt:11:40: error: [korrekt] cannot prove in pDiv: value of pDiv
+p_arith.kt:12:40: error: [korrekt] cannot prove in pRem: division
+p_arith.kt:12:40: error: [korrekt] cannot prove in pRem: value of pRem
+p_arith.kt:13:44: error: [korrekt] cannot prove in pDivRem: division
+p_arith.kt:13:57: error: [korrekt] cannot prove in pDivRem: division
+p_arith.kt:13:43: error: [korrekt] cannot prove in pDivRem: value of pDivRem
+p_arith.kt:14:45: error: [korrekt] cannot prove in pLongDiv: division
+p_arith.kt:14:45: error: [korrekt] cannot prove in pLongDiv: value of pLongDiv
+p_arith.kt:15:45: error: [korrekt] cannot prove in pLongRem: division
+p_arith.kt:15:45: error: [korrekt] cannot prove in pLongRem: value of pLongRem
+p_arith.kt:17:40: error: [korrekt] cannot prove in pNeg: overflow
+p_arith.kt:17:40: error: [korrekt] cannot prove in pNeg: overflow
+p_arith.kt:17:47: error: [korrekt] cannot prove in pNeg: overflow
+p_arith.kt:18:52: error: [korrekt] cannot prove in pPre: overflow
+p_arith.kt:18:64: error: [korrekt] cannot prove in pPre: overflow
+p_arith.kt:18:64: error: [korrekt] cannot prove in pPre: overflow
+p_arith.kt:19:54: error: [korrekt] cannot prove in pPost: overflow
+p_arith.kt:19:65: error: [korrekt] cannot prove in pPost: overflow
+p_arith.kt:19:65: error: [korrekt] cannot prove in pPost: overflow
+p_arith.kt:20:55: error: [korrekt] cannot prove in pPreDec: overflow
+p_arith.kt:20:67: error: [korrekt] cannot prove in pPreDec: overflow
+p_arith.kt:20:67: error: [korrekt] cannot prove in pPreDec: overflow
+p_arith.kt:21:57: error: [korrekt] cannot prove in pPostDec: overflow
+p_arith.kt:21:68: error: [korrekt] cannot prove in pPostDec: overflow
+p_arith.kt:21:68: error: [korrekt] cannot prove in pPostDec: overflow
+p_arith.kt:22:49: error: [korrekt] cannot prove in pCompound: overflow
+p_arith.kt:22:57: error: [korrekt] cannot prove in pCompound: overflow
+p_arith.kt:22:65: error: [korrekt] cannot prove in pCompound: overflow
+p_arith.kt:23:52: error: [korrekt] cannot prove in pCompoundDiv: division
+p_arith.kt:37:55: error: [korrekt] cannot prove in pNotIn: overflow
+p_arith.kt:39:68: error: [korrekt] cannot prove in pToInt: lossy toInt
+p_arith.kt:41:90: error: [korrekt] cannot prove in pEarly: overflow
+p_arith.kt:43:64: error: [korrekt] cannot prove in pBlock: overflow
+p_arith.kt:47:68: error: [korrekt] cannot prove in pAndEffect: overflow
+p_arith.kt:47:83: error: [korrekt] cannot prove in pAndEffect: overflow
+p_arith.kt:48:83: error: [korrekt] cannot prove in pOrEffect: overflow
+p_arith.kt:49:56: error: [korrekt] cannot prove in pAndOr: overflow
+p_arith.kt:49:80: error: [korrekt] cannot prove in pAndOr: overflow
+p_arith.kt:49:105: error: [korrekt] cannot prove in pAndOr: overflow
+p_arith.kt:6:46: error: [korrekt] cannot prove in pRec: requires of fact
+p_arith.kt:53:44: error: [korrekt] cannot prove in pDefault: overflow
+p_arith.kt:55:71: error: [korrekt] cannot prove in pNamedEffect: overflow
+p_arith.kt:56:40: error: [korrekt] cannot prove in pExt: overflow
+p_arith.kt:60:88: error: [korrekt] cannot prove in pSwap: overflow
+p_arith.kt:60:88: error: [korrekt] cannot prove in pSwap: overflow
+p_arith.kt:62:57: error: [korrekt] cannot prove in pThrow: throw
+fun pThrow(a: Int, b: Int): Int { if (a == 2 && b == 2) throw IllegalStateException(); return 1 }
+p_arith.kt:63:55: error: [korrekt] cannot prove in pError: error
+p_arith.kt:64:37: error: [korrekt] cannot prove in pRequire: require
+p_arith.kt:66:46: error: [korrekt] cannot prove in pMethods: overflow
+p_arith.kt:66:54: error: [korrekt] cannot prove in pMethods: overflow
+p_arith.kt:66:71: error: [korrekt] cannot prove in pMethods: overflow
+p_arith.kt:66:63: error: [korrekt] cannot prove in pMethods: overflow
+p_arith.kt:67:44: error: [korrekt] cannot prove in pDivNeg: overflow
+p_arith.kt:67:54: error: [korrekt] cannot prove in pDivNeg: overflow
+p_arith.kt:67:43: error: [korrekt] cannot prove in pDivNeg: division
+p_arith.kt:67:63: error: [korrekt] cannot prove in pDivNeg: division
+p_arith.kt:68:78: error: [korrekt] cannot prove in pLongToInt: lossy toInt
+p_arith.kt:70:62: error: [korrekt] cannot prove in pValInBranch: overflow
+p_arith.kt:70:76: error: [korrekt] cannot prove in pValInBranch: overflow
+p_arith.kt:70:93: error: [korrekt] cannot prove in pValInBranch: overflow
+p_arith.kt:70:107: error: [korrekt] cannot prove in pValInBranch: overflow
+p_arith.kt:72:46: error: [korrekt] cannot prove in pUnaryPlus: overflow
+p_arith.kt:73:75: error: [korrekt] cannot prove in pIncInArg: overflow
+p_arith.kt:73:81: error: [korrekt] cannot prove in pIncInArg: overflow
+p_arith.kt:73:93: error: [korrekt] cannot prove in pIncInArg: overflow
+p_arith.kt:73:103: error: [korrekt] cannot prove in pIncInArg: overflow
+p_arith.kt:74:63: error: [korrekt] cannot prove in pTwoVars: overflow
+p_arith.kt:74:74: error: [korrekt] cannot prove in pTwoVars: overflow
+p_arith.kt:74:88: error: [korrekt] cannot prove in pTwoVars: overflow
+p_arith.kt:74:88: error: [korrekt] cannot prove in pTwoVars: overflow

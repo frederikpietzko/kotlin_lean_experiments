@@ -1,0 +1,9 @@
+d_null.kt:5:44: error: [korrekt] cannot prove in noneBad: ensures of noneBad
+d_null.kt:7:50: error: [korrekt] cannot prove in someBad: ensures of someBad
+d_null.kt:9:51: error: [korrekt] cannot prove in orZeroBad: ensures of orZeroBad
+d_null.kt:11:50: error: [korrekt] cannot prove in elvisBad: ensures of elvisBad
+d_null.kt:13:36: error: [korrekt] cannot prove in bangBad: null check
+d_null.kt:21:25: error: [korrekt] cannot prove in earlyTwoBad: ensures of earlyTwoBad
+d_null.kt:26:65: error: [korrekt] cannot prove in cmpBad: ensures of cmpBad
+d_null.kt:29:53: error: [korrekt] cannot prove in addOneBad: ensures of addOneBad
+d_null.kt:41:61: error: [korrekt] cannot prove in boolBad: ensures of boolBad

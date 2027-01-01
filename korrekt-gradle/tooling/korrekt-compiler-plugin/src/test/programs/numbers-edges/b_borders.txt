@@ -1,0 +1,19 @@
+b_borders.kt:5:77: error: [korrekt] cannot prove in remMinF: ensures of remMinF
+b_borders.kt:9:64: error: [korrekt] cannot prove in divMinF: division
+b_borders.kt:11:35: error: [korrekt] cannot prove in negMinF: overflow
+b_borders.kt:13:73: error: [korrekt] cannot prove in absF: overflow
+b_borders.kt:15:72: error: [korrekt] cannot prove in longDivMinF: division
+b_borders.kt:16:86: error: [korrekt] cannot prove in longRemMinF: ensures of longRemMinF
+b_borders.kt:17:41: error: [korrekt] cannot prove in longNegMinF: overflow
+b_borders.kt:19:38: error: [korrekt] cannot prove in mixDiv2F: division
+b_borders.kt:21:37: error: [korrekt] cannot prove in toIntF: lossy toInt
+b_borders.kt:24:44: error: [korrekt] cannot prove in prodIntF: overflow
+b_borders.kt:26:77: error: [korrekt] cannot prove in prodEdgeF: overflow
+b_borders.kt:27:40: error: [korrekt] cannot prove in incMaxF: overflow
+b_borders.kt:28:42: error: [korrekt] cannot prove in decMinF: overflow
+b_borders.kt:29:49: error: [korrekt] cannot prove in compoundF: overflow
+b_borders.kt:30:52: error: [korrekt] cannot prove in compoundDivF: division
+b_borders.kt:35:64: error: [korrekt] cannot prove in longMinDivIntF: division
+b_borders.kt:37:49: error: [korrekt] cannot prove in subLongIntF: overflow
+b_borders.kt:38:49: error: [korrekt] cannot prove in subIntLongF: overflow
+b_borders.kt:39:47: error: [korrekt] cannot prove in timesMixF: overflow

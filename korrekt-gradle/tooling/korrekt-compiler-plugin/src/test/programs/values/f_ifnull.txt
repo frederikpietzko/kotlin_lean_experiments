@@ -1,0 +1,7 @@
+f_ifnull.kt:11:85: error: [korrekt] cannot prove in e1F: null check
+f_ifnull.kt:14:91: error: [korrekt] cannot prove in e2F: null check
+f_ifnull.kt:16:52: error: [korrekt] cannot prove in e3F: null check
+f_ifnull.kt:18:89: error: [korrekt] cannot prove in e4F: null check
+f_ifnull.kt:22:76: error: [korrekt] cannot prove in e9F: null check
+f_ifnull.kt:22:76: error: [korrekt] cannot prove in e9F: null check
+f_ifnull.kt:24:119: error: [korrekt] cannot prove in e9nF: null check

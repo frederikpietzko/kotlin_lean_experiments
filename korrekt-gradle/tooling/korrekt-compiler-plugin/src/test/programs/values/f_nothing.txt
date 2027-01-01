@@ -1,0 +1,2 @@
+f_nothing.kt:6:1: error: [korrekt] outside the strict core: type kotlin.Nothing is not a core type (core data consists of core classes, Int, Long, Boolean and String)
+f_nothing.kt:8:55: error: [korrekt] outside the strict core: type kotlin.Nothing is not a core type (core data consists of core classes, Int, Long, Boolean and String)

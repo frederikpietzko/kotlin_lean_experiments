@@ -1,0 +1,1 @@
+h_enumprop.kt:8:22: error: [korrekt] outside the strict core: a property with a value of its own in an enum class is not supported yet; write it as a computed property or as a function

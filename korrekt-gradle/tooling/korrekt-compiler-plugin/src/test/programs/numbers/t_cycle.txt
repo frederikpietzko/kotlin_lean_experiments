@@ -1,0 +1,1 @@
+t_cycle.kt:6:1: error: [korrekt] outside the strict core: recursive core function g needs a 'decreases { }' measure

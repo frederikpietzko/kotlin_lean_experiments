@@ -1,0 +1,15 @@
+14 functions proved (14 automatically, 0 by hand)
+  mu.abs      automatically
+  mu.max      automatically
+  mu.clamp    automatically
+  mu.sign     automatically
+  mu.sumTo    automatically
+  mu.div3     automatically
+  mu.mid      automatically
+  mu.isEven   automatically
+  mu.dist     automatically
+  mu.safeDiv  automatically
+  mu.count    automatically
+  mu.useAll   automatically
+  mu.between  automatically
+  mu.parity   automatically

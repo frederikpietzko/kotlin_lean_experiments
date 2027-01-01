@@ -1,0 +1,2 @@
+Core.kt:8:19: error: [korrekt] outside the strict core: property MAX_VALUE of other.Limits.Companion is outside the core subset
+Core.kt:14:24: error: [korrekt] outside the strict core: property MAX_VALUE of other.Limits.Companion is outside the core subset

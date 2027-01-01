@@ -1,0 +1,7 @@
+l_more.kt:23:25: error: [korrekt] cannot prove in untilBreak: ensures of untilBreak
+l_more.kt:77:1: error: [korrekt] cannot prove in measureToNegative: obligation
+l_more.kt:89:1: error: [korrekt] cannot prove in measureBelowZero: obligation
+l_more.kt:113:1: error: [korrekt] cannot prove in measureStays: obligation
+l_more.kt:125:16: error: [korrekt] cannot prove in callFailsInBody: requires of clampTo
+l_more.kt:190:25: error: [korrekt] cannot prove in usesQuiet: ensures of usesQuiet
+l_more.kt:203:25: error: [korrekt] cannot prove in usesLastOf: ensures of usesLastOf

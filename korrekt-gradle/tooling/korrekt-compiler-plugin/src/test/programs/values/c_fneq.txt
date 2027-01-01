@@ -1,0 +1,1 @@
+c_fneq.kt:5:46: error: [korrekt] outside the strict core: functions cannot be compared, and there is one in bank.core.Rule

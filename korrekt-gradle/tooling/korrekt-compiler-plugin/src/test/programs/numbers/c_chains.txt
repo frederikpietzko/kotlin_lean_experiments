@@ -1,0 +1,6 @@
+c_chains.kt:8:79: error: [korrekt] cannot prove in fBad: ensures of fBad
+c_chains.kt:15:80: error: [korrekt] cannot prove in f4Bad: ensures of f4Bad
+c_chains.kt:17:30: error: [korrekt] cannot prove in kd: overflow
+c_chains.kt:21:80: error: [korrekt] cannot prove in fdBad: ensures of fdBad
+c_chains.kt:23:30: error: [korrekt] cannot prove in kr: overflow
+c_chains.kt:26:80: error: [korrekt] cannot prove in frBad: ensures of frBad

@@ -1,0 +1,6 @@
+a_mixed.kt:24:29: error: [korrekt] cannot prove in parts: ensures of parts
+a_mixed.kt:27:72: error: [korrekt] cannot prove in differFails: ensures of differFails
+a_mixed.kt:28:115: error: [korrekt] cannot prove in sameNumberFails: ensures of sameNumberFails
+a_mixed.kt:33:69: error: [korrekt] cannot prove in nullablePartsFails: ensures of nullablePartsFails
+a_mixed.kt:34:68: error: [korrekt] cannot prove in nullableEnumFails: ensures of nullableEnumFails
+a_mixed.kt:37:61: error: [korrekt] cannot prove in lightFails: ensures of lightFails

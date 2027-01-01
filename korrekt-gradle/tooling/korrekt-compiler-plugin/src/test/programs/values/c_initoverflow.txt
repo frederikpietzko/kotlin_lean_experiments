@@ -1,0 +1,1 @@
+c_initoverflow.kt:5:74: error: [korrekt] cannot prove in Span (init): overflow

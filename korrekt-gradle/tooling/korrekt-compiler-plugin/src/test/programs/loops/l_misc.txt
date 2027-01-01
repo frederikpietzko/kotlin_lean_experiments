@@ -1,0 +1,9 @@
+8 functions proved (8 automatically, 0 by hand)
+  bank.core.noResultReturn   automatically
+  bank.core.ownLabel         automatically
+  bank.core.loopInWhen       automatically
+  bank.core.dbl              automatically
+  bank.core.sign             automatically
+  bank.core.invCalls         automatically
+  bank.core.invCallsOutside  automatically
+  bank.core.twoCounters      automatically

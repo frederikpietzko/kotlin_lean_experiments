@@ -1,0 +1,2 @@
+B.kt:7:48: error: [korrekt] cannot prove in usePkgF: ensures of usePkgF
+B.kt:9:49: error: [korrekt] cannot prove in mentionF: ensures of mentionF

@@ -16,6 +16,11 @@ import korrekt.pipeline.Run
 import korrekt.pipeline.Settings
 import korrekt.pipeline.Stages
 import korrekt.pipeline.Verdict
+import korrekt.viper.ViperCheck
+import korrekt.viper.ViperFunction
+import korrekt.viper.ViperProblem
+import korrekt.viper.ViperSource
+import org.jetbrains.kotlin.ir.declarations.path
 import java.io.File
 
 /*
@@ -44,6 +49,35 @@ class NoTranslator : Translator {
     override val format = "names"
     override fun translation(core: Core) = object : Translation {
         override fun problem(program: Program, run: Run): Problem? = null
+    }
+}
+
+/**
+ * Writes a Viper problem without looking at the code: one claim about the function `twice` of `data/exchange`, at its `ensures`. The claim
+ * holds, unless `set=fixed.claim=<claim>` gives another one. With it, the Viper checker can be tried behind a real compilation.
+ */
+class FixedViper : Translator {
+    override val name = "fixed"
+    override val format = ViperProblem.FORMAT
+    override fun translation(core: Core) = object : Translation {
+        override fun problem(program: Program, run: Run): Problem {
+            val file = core.files.single { f -> f.declarations.any { it is org.jetbrains.kotlin.ir.declarations.IrSimpleFunction && it.name.asString() == "twice" } }
+            val text = listOf(
+                "method sanity\$() {",
+                "  assert false",
+                "}",
+                "method twice\$\$proof(x: Int) returns (r: Int)",
+                "  requires 0 <= x && x <= 1000",
+                "{",
+                "  r := x + x",
+                "  var c\$1: Bool",
+                "  if (c\$1) { assert ${run.settings["fixed.claim"] ?: "r == 2 * x"}   // ${core.label(file)}:7:5 ensures of twice",
+                "    inhale false }",
+                "}",
+            ).joinToString("") { "$it\n" }
+            return ViperProblem(text, listOf(ViperFunction("twice\$\$proof", "bank.core.twice", file.path, 5, 4, 11)), listOf(ViperCheck(9, core.label(file), 7, 5, "ensures of twice", 0)), 2,
+                core.files.map { ViperSource(it.path, core.label(it)) })
+        }
     }
 }
 

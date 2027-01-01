@@ -1,0 +1,3 @@
+e_linesep2.kt:13:1: error: [korrekt] cannot prove in makeFails: obligation
+e_linesep2.kt:15:53: error: [korrekt] cannot prove in whichFails: ensures of whichFails
+e_linesep2.kt:17:66: error: [korrekt] cannot prove in constantFails: ensures of constantFails

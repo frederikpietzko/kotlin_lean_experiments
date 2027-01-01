@@ -1,0 +1,6 @@
+47	k$demo$sum	1	Demo.kt:5:9 invariant on entry
+54	k$demo$sum	4	Demo.kt:6:13 call of a function value
+63	k$demo$sum	5	Demo.kt:5:9 invariant after a round
+70	k$demo$sum	2	Demo.kt:9:5 error
+80	k$demo$sum	3	Demo.kt:3:5 ensures of sum
+93	k$demo$one	1	Other.kt:1:20 ensures of one

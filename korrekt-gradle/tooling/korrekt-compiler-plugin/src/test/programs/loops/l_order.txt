@@ -1,0 +1,10 @@
+l_order.kt:12:21: error: [korrekt] cannot prove in threeFail: invariant
+l_order.kt:8:25: error: [korrekt] cannot prove in threeFail: ensures of threeFail
+l_order.kt:14:13: error: [korrekt] cannot prove in threeFail: overflow
+l_order.kt:21:1: error: [korrekt] cannot prove in roundFails: obligation
+l_order.kt:26:31: error: [korrekt] cannot prove in roundFails: invariant
+l_order.kt:26:31: error: [korrekt] cannot prove in roundFails: invariant
+l_order.kt:41:21: error: [korrekt] cannot prove in twoLoopsFail: invariant
+l_order.kt:56:21: error: [korrekt] cannot prove in nestedFail: invariant
+l_order.kt:58:25: error: [korrekt] cannot prove in nestedFail: invariant
+l_order.kt:66:1: error: [korrekt] cannot prove in wrongKind: obligation

@@ -1,0 +1,2 @@
+c_initother.kt:7:48: error: [korrekt] cannot prove in endBad: ensures of endBad
+c_initother.kt:9:34: error: [korrekt] cannot prove in mkBad: init check of Span

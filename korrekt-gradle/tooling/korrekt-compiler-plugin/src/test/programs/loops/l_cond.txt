@@ -1,0 +1,5 @@
+l_cond.kt:27:12: error: [korrekt] cannot prove in condCheckFails: overflow
+l_cond.kt:6:16: error: [korrekt] cannot prove in condCallFails: requires of half
+l_cond.kt:63:25: error: [korrekt] cannot prove in condAssignFalse: ensures of condAssignFalse
+l_cond.kt:91:21: error: [korrekt] cannot prove in condCounts: invariant
+l_cond.kt:104:21: error: [korrekt] cannot prove in condCountsOk: invariant

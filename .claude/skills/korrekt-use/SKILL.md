@@ -5,7 +5,7 @@ description: How to write Kotlin that korrekt verifies - build setup, contracts 
 
 # Using korrekt
 
-korrekt proves at compile time that a small Kotlin **core** keeps its contracts for every input. The compiler plugin translates the core to Lean, and the build fails if something is not proved. Everything around the core stays ordinary Kotlin.
+korrekt proves at compile time that a small Kotlin **core** keeps its contracts for every input. The compiler plugin translates the core to Lean, or to Viper if you choose it, and the build fails if something is not proved. Everything around the core stays ordinary Kotlin.
 
 The complete reference is `korrekt-gradle/tooling/README.md`: the subset table, all ownership rules, lambdas, threads, what has to be trusted. Read the section you need, it is kept up to date. This skill has what the reference does not say: how to work, and what goes wrong.
 
@@ -22,6 +22,7 @@ All code below comes from `example/` in this skill. It is proved, so copy from t
    python3 $L prove order-book                          # a sample, a folder or a .kt file
    python3 $L users korrekt-gradle/samples/order-book/app/src/main/kotlin --core order-book   # the app, after `prove`
    python3 $L prove order-book timeout=20               # stop early, while a claim is still wrong
+   python3 $L prove order-book translator=viper         # the same with Viper
    ```
    The time limit is for the **whole core**, not for each function. `order-book` is correct and takes about 45 s, so with 20 it always says "not finished". That is no result: before you call something proved, run it without a limit.
 5. **Measure the contracts** (see below). Do not skip this: "proved" only means that the code does what the contracts say.
@@ -50,6 +51,29 @@ dependencies { implementation(project(":samples:NAME:core")) }
 - The app needs the plugin too if it touches mutable objects of the core. Without it there are only warnings.
 - To verify one package instead of a module: `korrekt { packages = listOf("shop.order") }`.
 - Options: `-Pkorrekt.verify=false` (no proofs), `-Pkorrekt.reuse=false` (prove again), `-Pkorrekt.timeout=20` (stop the whole core after 20 s, and name what is not finished).
+
+### Lean or Viper
+
+Lean is the default. `-Pkorrekt.translator=viper`, or `korrekt.translator=viper` in `gradle.properties`, lets Viper do the proofs: the same contracts, the same errors at the same places. It fetches its tools itself (release 26.08, 190 MB in `~/.korrekt`), or takes them from `VIPER_HOME`. Nothing in the source says which one proves it, so you can change at any time, and `-Pkorrekt.translator=lean,viper` asks both.
+
+| | Lean | Viper |
+|---|---|---|
+| A wrong claim | often a counterexample that was run | the claim that failed, no input |
+| A true claim that is not proved | contracts, or a proof in `.lean` | contracts only, `.lean` files are ignored |
+| Who checks a proof again | a small kernel | nobody, Silicon and Z3 have to be right |
+| The subset | the table in the reference | the same, minus the second table there |
+
+**What only Viper refuses** and is easy to run into, with what to write instead. The full list is in the reference, "What it refuses that Lean accepts":
+
+- an `enum class` or a class with a `var` as a case of a sealed hierarchy: `data class Refused(val why: Reason) : Answer`
+- a constructor parameter or an `open val` in a sealed class: the property in every case, or an extension with `when (this)`
+- `init` in an object or enum class, `val x = 1` in an enum class: a check in the function, `val x get() = 1`
+- a lambda as a value that reads `c.v`, with a local `var c` and an object that can change: `val v = c.v` in front of it
+- `@Trusted g: (Int) -> Answer`: `(Int) -> Answer?`, because Java can return `null`
+- a Java file in the module of the core: a module of its own (Java code in another module can use the core)
+- Kotlin's own `contract { … }`, `@JvmField var`, `@JvmName` on a function that takes a value class, `@Suppress` of an error: leave them out
+
+Write cores that way from the start, and the choice stays open. The ten samples are proved by both.
 
 ## Contracts
 
@@ -128,11 +152,13 @@ items = removed.rest                 // and has to come back
 |---|---|
 | `outside the strict core: …` | Not in the subset, or an ownership rule. Comes within seconds, before any proof. The text says what to do |
 | `cannot prove in f: …` with `counterexample (executed)` | Code or contract is wrong. Believe it, it was run |
-| the same without a counterexample | Maybe true. See below. For functions as arguments or random lists there often is none |
+| the same without a counterexample | Maybe true. See below. For functions as arguments or random lists there often is none, and with Viper never |
 | `the proof was not finished after … s` | Unknown. First check that the limit is long enough for the whole core. Then split the function, or shorten the contract |
 | `not safe with several threads: …` | In the app: the object could be used without its lock |
 
 True but not proved, in this order: make the contract of a called function stronger; split the function (an `if` in the middle doubles the cases); write inequalities instead of `if`; add an invariant; state the missing step as a law and call it where it is needed (`oneFits` in `samples/log-merge`); only then write Lean by hand (`samples/ktor` has the one example).
+
+With Viper there are two more things to know. A contract cannot use the value of a recursive function without `ensures` for a fixed argument (`r == down(2)`), so give the function an `ensures`. And `attempts.txt` in `build/korrekt/<target>` lists what failed in each of the two attempts. To find the input that breaks a claim, prove the same core once with Lean.
 
 ## Do the contracts say enough?
 
@@ -141,7 +167,7 @@ A proof is as good as its statement. **In most samples, the first contracts had 
 Write 15 to 30 small wrong changes, in the format of the files in `changes/`, and let the tool try them:
 
 ```sh
-python3 $L mutate order-book .claude/skills/korrekt-use/changes/order-book.txt -j 3
+python3 $L mutate order-book .claude/skills/korrekt-use/changes/order-book.txt -j 3      # with Viper: translator=viper behind the file
 ```
 
 Change comparisons (`<` to `<=`), signs, constants, swap arguments, remove a line, return early, and always try the lazy versions: do nothing, always refuse, always return null. For each `ACCEPTED`, either add a contract or write down why it does not matter.
@@ -150,7 +176,7 @@ Typical gaps:
 - **"If it worked, then …"** allows a function that never works. Say when it works: `r is Fits == (…)`.
 - **The empty case.** If `null` means "not found", say so, and say what happened to what was handed over.
 - **A definition that code and contract share.** If the contract calls the same `isBefore` as the code, a mistake in it is in the claim as well. Say it once in other words.
-- **Conditions that nothing satisfies.** For `requires { x > 3 && x < 3 }`, everything is proved, without a warning. Check with a test or a real caller that each `requires` and `init` can be true. As a canary, add `ensures { false }` for a moment: it has to fail.
+- **Conditions that nothing satisfies.** For `requires { x > 3 && x < 3 }`, everything is proved, without a warning. Check with a test or a real caller that each `requires` and `init` can be true. As a canary, add `ensures { false }` for a moment: it has to fail. `python3 $L prove NAME translator=viper set=viper.smoke=true` does that for all functions at once: each one has to be reported with `smoke`, and one that is missing has conditions that nothing satisfies.
 
 ## Writing a sample
 

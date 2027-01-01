@@ -1,0 +1,5 @@
+c_calls.kt:4:64: error: [korrekt] cannot prove in useClampBad: requires of clamp
+c_calls.kt:8:1: error: [korrekt] cannot prove in sumBadMeasure: obligation
+c_calls.kt:13:85: error: [korrekt] cannot prove in argsOrderBad: ensures of argsOrderBad
+c_calls.kt:17:121: error: [korrekt] cannot prove in negMeasureBad: overflow
+c_calls.kt:17:1: error: [korrekt] cannot prove in negMeasureBad: obligation

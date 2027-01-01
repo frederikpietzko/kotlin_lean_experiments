@@ -1,0 +1,3 @@
+2 functions proved (2 automatically, 0 by hand)
+  bank.core.nn   automatically
+  bank.core.nn2  automatically

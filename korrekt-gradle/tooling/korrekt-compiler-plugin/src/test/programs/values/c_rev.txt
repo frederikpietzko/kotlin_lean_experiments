@@ -1,0 +1,8 @@
+c_rev.kt:9:57: error: [korrekt] cannot prove in revBad: ensures of revBad
+c_rev.kt:12:73: error: [korrekt] cannot prove in caseRootBad: ensures of caseRootBad
+c_rev.kt:16:60: error: [korrekt] cannot prove in builtObjBad: ensures of builtObjBad
+c_rev.kt:18:61: error: [korrekt] cannot prove in enumRevBad: ensures of enumRevBad
+c_rev.kt:20:61: error: [korrekt] cannot prove in optRevBad: ensures of optRevBad
+c_rev.kt:23:61: error: [korrekt] cannot prove in optObjBad: ensures of optObjBad
+c_rev.kt:25:64: error: [korrekt] cannot prove in optObjRevBad: ensures of optObjRevBad
+c_rev.kt:27:57: error: [korrekt] cannot prove in neqBad: ensures of neqBad

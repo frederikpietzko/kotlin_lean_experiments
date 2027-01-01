@@ -1,0 +1,3 @@
+c_initnull.kt:7:57: error: [korrekt] cannot prove in useBad: ensures of useBad
+c_initnull.kt:9:35: error: [korrekt] cannot prove in mkBad: init check of Maybe
+c_initnull.kt:10:36: error: [korrekt] cannot prove in mkBad2: init check of Maybe

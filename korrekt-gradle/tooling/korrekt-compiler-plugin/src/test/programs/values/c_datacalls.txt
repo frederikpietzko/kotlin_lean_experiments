@@ -1,0 +1,6 @@
+c_datacalls.kt:5:35: error: [korrekt] cannot prove in callBad: requires of use
+c_datacalls.kt:5:35: error: [korrekt] cannot prove in callBad2: requires of use
+c_datacalls.kt:8:61: error: [korrekt] cannot prove in callBad2: init check of Pos
+c_datacalls.kt:11:71: error: [korrekt] cannot prove in viaMakeBad: ensures of viaMakeBad
+c_datacalls.kt:15:37: error: [korrekt] cannot prove in callUnitBad: init check of Pos
+c_datacalls.kt:17:58: error: [korrekt] cannot prove in shadowBad: ensures of shadowBad

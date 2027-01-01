@@ -1,0 +1,2 @@
+c_ext.kt:6:43: error: [korrekt] cannot prove in lowBad: ensures of lowBad
+c_ext.kt:9:45: error: [korrekt] cannot prove in useBad: ensures of useBad

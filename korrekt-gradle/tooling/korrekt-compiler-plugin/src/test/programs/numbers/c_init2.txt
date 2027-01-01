@@ -1,0 +1,2 @@
+c_init2.kt:6:43: error: [korrekt] cannot prove in A (init): overflow
+c_init2.kt:7:55: error: [korrekt] cannot prove in B (init): division

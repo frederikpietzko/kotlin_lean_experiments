@@ -1,0 +1,18 @@
+e_loops.kt:7:5: error: [korrekt] outside the strict core: every loop in the core needs a 'decreases { }' measure
+e_loops.kt:18:9: error: [korrekt] outside the strict core: more than one 'decreases' clause; a loop has one measure
+e_loops.kt:26:5: error: [korrekt] outside the strict core: do-while loops are not supported yet
+e_loops.kt:34:5: error: [korrekt] outside the strict core: for loops are supported over 'a until b' / 'a..<b' with Int bounds only
+e_loops.kt:40:5: error: [korrekt] outside the strict core: for loops are supported over 'a until b' / 'a..<b' with Int bounds only
+e_loops.kt:46:5: error: [korrekt] outside the strict core: for loops are supported over 'a until b' / 'a..<b' with Int bounds only
+e_loops.kt:52:5: error: [korrekt] outside the strict core: for loops are supported over 'a until b' / 'a..<b' with Int bounds only
+e_loops.kt:60:25: error: [korrekt] outside the strict core: leaving an outer loop is not supported yet; use a variable, or a function of its own with 'return'
+e_loops.kt:74:25: error: [korrekt] outside the strict core: leaving an outer loop is not supported yet; use a variable, or a function of its own with 'return'
+e_loops.kt:86:9: error: [korrekt] outside the strict core: contract clauses must come first in the function or loop body
+e_loops.kt:93:12: error: [korrekt] outside the strict core: the condition of a loop without 'break' changes a variable, so what holds when the loop has ended cannot be said; make the change in the body, and leave the loop with 'break'
+e_loops.kt:105:21: error: [korrekt] outside the strict core: a decreases measure cannot call functions or use '!!'; keep the number in a variable, and say in an invariant or 'requires' what it stands for
+e_loops.kt:115:9: error: [korrekt] outside the strict core: do-while loops are not supported yet
+e_loops.kt:123:25: error: [korrekt] outside the strict core: do-while loops are not supported yet
+e_loops.kt:133:21: error: [korrekt] outside the strict core: only 'val' is allowed inside a contract clause
+e_loops.kt:143:21: error: [korrekt] outside the strict core: a decreases measure is an Int, a Long, or a value of a core type
+e_loops.kt:152:21: error: [korrekt] outside the strict core: a decreases measure is an Int, a Long, or a value of a core type
+e_loops.kt:164:28: error: [korrekt] outside the strict core: leaving an outer loop is not supported yet; use a variable, or a function of its own with 'return'

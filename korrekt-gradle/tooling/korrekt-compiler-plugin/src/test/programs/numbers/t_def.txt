@@ -1,0 +1,4 @@
+t_def.kt:5:33: error: [korrekt] cannot prove in twice: overflow
+t_def.kt:7:32: error: [korrekt] cannot prove in boom: division
+t_def.kt:7:32: error: [korrekt] cannot prove in boom: value of boom
+t_def.kt:10:50: error: [korrekt] cannot prove in t3: ensures of t3

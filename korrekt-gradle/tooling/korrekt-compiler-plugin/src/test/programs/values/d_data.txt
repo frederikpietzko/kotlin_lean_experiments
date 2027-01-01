@@ -1,0 +1,15 @@
+d_data.kt:9:48: error: [korrekt] cannot prove in originBad: ensures of originBad
+d_data.kt:11:54: error: [korrekt] cannot prove in swapBad: ensures of swapBad
+d_data.kt:14:91: error: [korrekt] cannot prove in moveXBad: overflow
+d_data.kt:16:66: error: [korrekt] cannot prove in eqBad: ensures of eqBad
+d_data.kt:18:65: error: [korrekt] cannot prove in builtBad: ensures of builtBad
+d_data.kt:20:46: error: [korrekt] cannot prove in rangeBad: init check of Range
+d_data.kt:22:53: error: [korrekt] cannot prove in widthBad: ensures of widthBad
+d_data.kt:24:72: error: [korrekt] cannot prove in shrinkBad: init check of Range
+d_data.kt:25:76: error: [korrekt] cannot prove in afterInit: init check of Range
+d_data.kt:27:51: error: [korrekt] cannot prove in namedBad: ensures of namedBad
+d_data.kt:29:53: error: [korrekt] cannot prove in mkBad: ensures of mkBad
+d_data.kt:31:69: error: [korrekt] cannot prove in inClauseInit: ensures of inClauseInit
+d_data.kt:32:72: error: [korrekt] cannot prove in inClauseInitBad: ensures of inClauseInitBad
+d_data.kt:34:65: error: [korrekt] cannot prove in copyClauseInit: ensures of copyClauseInit
+d_data.kt:35:68: error: [korrekt] cannot prove in copyClauseInitBad: ensures of copyClauseInitBad

@@ -1,0 +1,2 @@
+Core.kt:14:7: error: [korrekt] outside the strict core: kotlin.repeat here is not the one of Kotlin's library: a declaration that only has that name is not supported
+Core.kt:22:24: error: [korrekt] outside the strict core: kotlin.ranges.until here is not the one of Kotlin's library: a declaration that only has that name is not supported

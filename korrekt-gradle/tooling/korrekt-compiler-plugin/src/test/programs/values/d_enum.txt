@@ -1,0 +1,9 @@
+d_enum.kt:7:45: error: [korrekt] cannot prove in redBad: ensures of redBad
+d_enum.kt:9:59: error: [korrekt] cannot prove in isRedBad: ensures of isRedBad
+d_enum.kt:11:60: error: [korrekt] cannot prove in codeBad: ensures of codeBad
+d_enum.kt:14:54: error: [korrekt] cannot prove in nextBad: ensures of nextBad
+d_enum.kt:15:52: error: [korrekt] cannot prove in three: ensures of three
+d_enum.kt:17:68: error: [korrekt] cannot prove in sameBad: ensures of sameBad
+d_enum.kt:25:25: error: [korrekt] cannot prove in stmtWhenBad: ensures of stmtWhenBad
+d_enum.kt:30:81: error: [korrekt] cannot prove in inClause: ensures of inClause
+d_enum.kt:31:54: error: [korrekt] cannot prove in inClauseBad: ensures of inClauseBad

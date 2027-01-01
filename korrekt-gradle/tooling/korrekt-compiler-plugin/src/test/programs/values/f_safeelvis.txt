@@ -1,0 +1,6 @@
+f_safeelvis.kt:10:55: error: [korrekt] outside the strict core: not a number
+f_safeelvis.kt:12:55: error: [korrekt] outside the strict core: not a number
+f_safeelvis.kt:13:50: error: [korrekt] outside the strict core: not a number
+f_safeelvis.kt:15:51: error: [korrekt] outside the strict core: not a number
+f_safeelvis.kt:17:58: error: [korrekt] outside the strict core: not a number
+f_safeelvis.kt:18:58: error: [korrekt] outside the strict core: not a number

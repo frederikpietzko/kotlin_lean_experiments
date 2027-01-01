@@ -1,0 +1,1 @@
+B.kt:5:9: error: [korrekt] outside the strict core: a second function named helper; overloads are not supported yet

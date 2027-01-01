@@ -1,0 +1,24 @@
+e_errors.kt:4:16: error: [korrekt] outside the strict core: the default value of y is not a constant
+e_errors.kt:7:8: error: [korrekt] outside the strict core: type kotlin.Double is not a core type (core data consists of core classes, Int, Long, Boolean and String)
+e_errors.kt:14:9: error: [korrekt] outside the strict core: type kotlin.Char is not a core type (core data consists of core classes, Int, Long, Boolean and String)
+e_errors.kt:17:13: error: [korrekt] outside the strict core: type {T of bank.core.e16 & Any} is outside the core subset
+e_errors.kt:22:9: error: [korrekt] outside the strict core: type kotlin.Any is not a core type (core data consists of core classes, Int, Long, Boolean and String)
+e_errors.kt:5:23: error: [korrekt] outside the strict core: variables must be initialised at their declaration
+e_errors.kt:6:34: error: [korrekt] outside the strict core: contract clauses must come first in the function or loop body
+e_errors.kt:8:43: error: [korrekt] outside the strict core: property length of kotlin.String is outside the core subset
+e_errors.kt:13:24: error: [korrekt] outside the strict core: do-while loops are not supported yet
+e_errors.kt:15:31: error: [korrekt] outside the strict core: call to kotlin.Int.shl, which is not a core function
+e_errors.kt:16:31: error: [korrekt] outside the strict core: call to kotlin.Int.and, which is not a core function
+e_errors.kt:18:9: error: [korrekt] outside the strict core: suspend functions are outside the core subset
+e_errors.kt:23:33: error: [korrekt] outside the strict core: call to kotlin.ranges.coerceAtLeast, which is not a core function
+e_errors.kt:24:43: error: [korrekt] outside the strict core: call to kotlin.math.abs, which is not a core function
+e_errors.kt:25:52: error: [korrekt] outside the strict core: call to kotlin.Short.toInt, which is not a core function
+e_errors.kt:27:32: error: [korrekt] outside the strict core: Double literals are outside the core subset
+e_errors.kt:28:59: error: [korrekt] outside the strict core: call to kotlin.Int.hashCode, which is not a core function
+e_errors.kt:29:37: error: [korrekt] outside the strict core: call to kotlin.Int.equals, which is not a core function
+e_errors.kt:9:23: error: [korrekt] outside the strict core: ensures talks about kotlin.Long, but e6 returns kotlin.Int
+e_errors.kt:10:35: error: [korrekt] outside the strict core: a decreases measure is an Int, a Long, or a value of a core type
+e_errors.kt:11:1: error: [korrekt] outside the strict core: recursive core function e8 needs a 'decreases { }' measure
+e_errors.kt:12:35: error: [korrekt] outside the strict core: a decreases measure cannot call functions or use '!!'; keep the number in a variable, and say in an invariant or 'requires' what it stands for
+e_errors.kt:21:82: error: [korrekt] outside the strict core: more than one 'decreases' clause; a function has one measure
+e_errors.kt:26:46: error: [korrekt] outside the strict core: this expression is not supported in a contract clause

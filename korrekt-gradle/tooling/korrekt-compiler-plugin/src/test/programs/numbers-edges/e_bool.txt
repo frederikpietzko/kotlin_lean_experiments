@@ -1,0 +1,5 @@
+e_bool.kt:7:69: error: [korrekt] cannot prove in b06F: ensures of b06F
+e_bool.kt:14:77: error: [korrekt] cannot prove in b14F: overflow
+e_bool.kt:16:74: error: [korrekt] cannot prove in b16F: lossy toInt
+e_bool.kt:18:107: error: [korrekt] cannot prove in b18: division
+e_bool.kt:19:63: error: [korrekt] cannot prove in b19F: division

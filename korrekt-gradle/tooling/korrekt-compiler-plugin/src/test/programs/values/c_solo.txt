@@ -1,0 +1,1 @@
+c_solo.kt:5:73: error: [korrekt] outside the strict core: object Config is not a core value

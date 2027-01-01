@@ -1,0 +1,3 @@
+h_rootless.kt:4:54: error: [korrekt] cannot prove in greaterOrEqual: overflow
+h_rootless.kt:7:29: error: [korrekt] cannot prove in viaLess: ensures of viaLess
+h_rootless.kt:17:25: error: [korrekt] cannot prove in viaGe: ensures of viaGe

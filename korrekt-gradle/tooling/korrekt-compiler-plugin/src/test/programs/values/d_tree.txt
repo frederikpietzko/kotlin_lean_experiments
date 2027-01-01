@@ -1,0 +1,4 @@
+d_tree.kt:18:45: error: [korrekt] cannot prove in threeBad: ensures of threeBad
+d_tree.kt:19:39: error: [korrekt] cannot prove in leaf: ensures of leaf
+d_tree.kt:22:49: error: [korrekt] cannot prove in mirrorOneBad: ensures of mirrorOneBad
+d_tree.kt:23:1: error: [korrekt] cannot prove in depthBad: obligation

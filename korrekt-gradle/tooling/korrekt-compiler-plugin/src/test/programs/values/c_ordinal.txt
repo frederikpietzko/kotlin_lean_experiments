@@ -1,0 +1,1 @@
+c_ordinal.kt:5:68: error: [korrekt] outside the strict core: property ordinal is not a primary-constructor property

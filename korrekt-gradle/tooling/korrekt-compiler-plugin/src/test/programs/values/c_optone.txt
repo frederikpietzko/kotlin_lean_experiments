@@ -1,0 +1,5 @@
+c_optone.kt:17:57: error: [korrekt] cannot prove in wu: ensures of wu
+c_optone.kt:18:57: error: [korrekt] cannot prove in wc: ensures of wc
+c_optone.kt:19:57: error: [korrekt] cannot prove in we: ensures of we
+c_optone.kt:20:57: error: [korrekt] cannot prove in ws: ensures of ws
+c_optone.kt:27:81: error: [korrekt] cannot prove in wuCopy: ensures of wuCopy

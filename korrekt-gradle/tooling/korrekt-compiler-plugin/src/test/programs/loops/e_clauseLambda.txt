@@ -1,0 +1,2 @@
+e_clauseLambda.kt:13:9: error: [korrekt] outside the strict core: this lambda is verified where it runs, so it needs no contract of its own
+e_clauseLambda.kt:21:18: error: [korrekt] outside the strict core: an invariant belongs to a loop, but this lambda does not run in one

@@ -1,0 +1,4 @@
+c_wide.kt:7:45: error: [korrekt] cannot prove in wideEdge: overflow
+c_wide.kt:10:44: error: [korrekt] cannot prove in wideBad: overflow
+c_wide.kt:12:45: error: [korrekt] cannot prove in narrowBad: overflow
+c_wide.kt:14:101: error: [korrekt] cannot prove in narrowEdge: overflow

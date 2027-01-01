@@ -13,6 +13,18 @@ val contractsClasspath = configurations.resolvable("contractsClasspath") {
     }
 }
 
+// korrekt-api as a library of Kotlin/Native for a Mac with Apple silicon: what a test of the names guard compiles against
+// on a target that is no JVM. Resolved on such a machine only; on another one that test is skipped.
+val contractsNative = configurations.resolvable("contractsNative") {
+    extendsFrom(contracts.get())
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named("kotlin-api"))
+        attribute(org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.attribute, org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.native)
+        attribute(org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget.konanTargetAttribute, "macos_arm64")
+    }
+}
+val appleSilicon = System.getProperty("os.name").startsWith("Mac") && System.getProperty("os.arch") == "aarch64"
+
 dependencies {
     api(project(":korrekt-frontend"))
     implementation(project(":korrekt-subset"))
@@ -21,16 +33,19 @@ dependencies {
     // Found by name when the plugin runs, like every other translator and checker.
     runtimeOnly(project(":korrekt-lean:korrekt-lean-translator"))
     runtimeOnly(project(":korrekt-lean:korrekt-lean-checker"))
+    runtimeOnly(project(":korrekt-viper:korrekt-viper-translator"))
+    runtimeOnly(project(":korrekt-viper:korrekt-viper-checker"))
     testImplementation(project(":korrekt-lean"))
     testImplementation(project(":korrekt-lean:korrekt-lean-translator"))
     testImplementation(project(":korrekt-lean:korrekt-lean-checker"))
+    testImplementation(project(":korrekt-viper"))
     testImplementation(libs.kotlin.compiler)
     testImplementation(libs.junit)
     testRuntimeOnly(libs.junit.launcher)
     contracts(project(":korrekt-api"))
 }
 
-tasks.test {
+tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     maxHeapSize = "4g"
     systemProperty("junit.jupiter.execution.parallel.enabled", true)
@@ -41,13 +56,33 @@ tasks.test {
     val jars = files(tasks.jar, configurations.runtimeClasspath)
     val api = contractsClasspath.map { it.incoming.files }
     val data = layout.projectDirectory.dir("src/test/data")
-    inputs.files(jars); inputs.files(api); inputs.dir(data)
+    // The programs of ViperProgramsTest and their recorded answers.
+    val programs = layout.projectDirectory.dir("src/test/programs")
+    inputs.files(jars); inputs.files(api); inputs.dir(data); inputs.dir(programs)
+    val native = if (appleSilicon) contractsNative.map { it.incoming.files } else null
+    native?.let { inputs.files(it) }
     inputs.property("lean", providers.environmentVariable("LEAN_HOME").orElse(""))
+    inputs.property("viper", providers.environmentVariable("VIPER_HOME").orElse(""))
     val work = layout.buildDirectory.dir("proofs")
     jvmArgumentProviders += CommandLineArgumentProvider {
-        listOf("-Dkorrekt.jar=${jars.asPath}", "-Dkorrekt.api=${api.get().asPath}", "-Dkorrekt.data=$data", "-Dkorrekt.work=${work.get()}")
+        listOf("-Dkorrekt.jar=${jars.asPath}", "-Dkorrekt.api=${api.get().asPath}", "-Dkorrekt.data=$data", "-Dkorrekt.programs=$programs", "-Dkorrekt.work=${work.get()}",
+            "-Dkorrekt.api.native=${native?.get()?.asPath ?: ""}")
     }
 }
+
+// Writes the answers of ViperProgramsTest down where `test` compares them: all of them, or with -Pkorrekt.record=<pattern> those of the
+// programs whose `set/name` has the pattern. Nothing depends on this task, so `check` never records. The README of src/test/programs
+// says when an answer may be recorded.
+tasks.register<Test>("recordAnswers") {
+    group = "verification"; description = "Records the answers of the Viper backend for the programs of src/test/programs."
+    testClassesDirs = sourceSets.test.get().output.classesDirs; classpath = sourceSets.test.get().runtimeClasspath
+    filter { includeTestsMatching("korrekt.plugin.ViperProgramsTest") }
+    systemProperty("korrekt.record", providers.gradleProperty("korrekt.record").getOrElse(""))
+    testLogging.showStandardStreams = true
+    outputs.upToDateWhen { false }; outputs.cacheIf { false }
+}
+// In a build with both tasks, `test` compares with the answers that `recordAnswers` has written, and not while it writes them.
+tasks.test { mustRunAfter("recordAnswers") }
 
 // For tools that start the compiler themselves, like lab.py: the jars of the plugin, one in each line.
 tasks.register("pluginClasspath") {

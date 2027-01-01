@@ -1,0 +1,4 @@
+c_elvis.kt:6:51: error: [korrekt] cannot prove in secondBad: ensures of secondBad
+c_elvis.kt:8:51: error: [korrekt] cannot prove in orZeroBad: ensures of orZeroBad
+c_elvis.kt:10:44: error: [korrekt] cannot prove in orThrowBad: throw
+fun orThrowBad(x: Int?): Int { return x ?: throw IllegalStateException() }

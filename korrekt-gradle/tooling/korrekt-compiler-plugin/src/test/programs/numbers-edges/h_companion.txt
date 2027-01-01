@@ -1,0 +1,1 @@
+h_companion.kt:8:25: error: [korrekt] cannot prove in seven: ensures of seven

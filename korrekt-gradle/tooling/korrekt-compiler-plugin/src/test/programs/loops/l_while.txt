@@ -1,0 +1,6 @@
+l_while.kt:21:25: error: [korrekt] cannot prove in countToZero: ensures of countToZero
+l_while.kt:63:25: error: [korrekt] cannot prove in forgetsAssigned: ensures of forgetsAssigned
+l_while.kt:80:21: error: [korrekt] cannot prove in wrongEntry: invariant
+l_while.kt:92:31: error: [korrekt] cannot prove in notKept: invariant
+l_while.kt:100:1: error: [korrekt] cannot prove in spin: obligation
+l_while.kt:119:13: error: [korrekt] cannot prove in bodyOverflow: overflow

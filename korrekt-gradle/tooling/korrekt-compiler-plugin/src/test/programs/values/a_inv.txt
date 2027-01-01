@@ -1,0 +1,15 @@
+a_inv.kt:17:61: error: [korrekt] cannot prove in chainFails: ensures of chainFails
+a_inv.kt:18:65: error: [korrekt] cannot prove in chainNextFails: ensures of chainNextFails
+a_inv.kt:19:66: error: [korrekt] cannot prove in chainNext2Fails: ensures of chainNext2Fails
+a_inv.kt:20:55: error: [korrekt] cannot prove in exFails: ensures of exFails
+a_inv.kt:21:56: error: [korrekt] cannot prove in ex2Fails: ensures of ex2Fails
+a_inv.kt:22:56: error: [korrekt] cannot prove in ex3Fails: ensures of ex3Fails
+a_inv.kt:23:59: error: [korrekt] cannot prove in wrapFails: ensures of wrapFails
+a_inv.kt:24:65: error: [korrekt] cannot prove in programFails: ensures of programFails
+a_inv.kt:25:69: error: [korrekt] cannot prove in programRestFails: ensures of programRestFails
+a_inv.kt:26:42: error: [korrekt] cannot prove in posBuiltFails: init check of Pos
+a_inv.kt:27:48: error: [korrekt] cannot prove in wrapBuiltFails: init check of Pos
+a_inv.kt:28:54: error: [korrekt] cannot prove in chainBuiltFails: init check of Chain
+a_inv.kt:29:44: error: [korrekt] cannot prove in litBuiltFails: init check of Lit
+a_inv.kt:30:48: error: [korrekt] cannot prove in programBuiltFails: init check of Program
+a_inv.kt:45:69: error: [korrekt] cannot prove in programMainFails: ensures of programMainFails

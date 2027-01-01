@@ -1,0 +1,5 @@
+c_enumwhen.kt:6:58: error: [korrekt] cannot prove in warmBad: ensures of warmBad
+c_enumwhen.kt:8:54: error: [korrekt] cannot prove in nextBad: ensures of nextBad
+c_enumwhen.kt:9:52: error: [korrekt] cannot prove in three: ensures of three
+c_enumwhen.kt:12:58: error: [korrekt] cannot prove in pickBad: ensures of pickBad
+c_enumwhen.kt:14:49: error: [korrekt] cannot prove in ifsBad: ensures of ifsBad

@@ -67,6 +67,7 @@ tasks.test {
     val catalog = rootProject.file("../gradle/libs.versions.toml")
     inputs.files(tasks.jar, compilerPluginClasspath, apiClasspath, catalog)
     inputs.property("lean", providers.environmentVariable("LEAN_HOME").orElse(""))
+    inputs.property("viper", providers.environmentVariable("VIPER_HOME").orElse(""))
     systemProperty("korrekt.repo", repo.get().asFile.path)
     systemProperty("korrekt.version", project.version)
     systemProperty("kotlin.version", libs.versions.kotlin.get())

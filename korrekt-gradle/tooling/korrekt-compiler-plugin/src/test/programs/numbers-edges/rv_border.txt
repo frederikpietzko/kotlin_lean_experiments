@@ -1,0 +1,26 @@
+rv_border.kt:5:39: error: [korrekt] cannot prove in d01: division
+rv_border.kt:5:39: error: [korrekt] cannot prove in d01: value of d01
+rv_border.kt:6:39: error: [korrekt] cannot prove in d02: division
+rv_border.kt:6:39: error: [korrekt] cannot prove in d02: value of d02
+rv_border.kt:7:39: error: [korrekt] cannot prove in d03: overflow
+rv_border.kt:8:39: error: [korrekt] cannot prove in d04: overflow
+rv_border.kt:9:39: error: [korrekt] cannot prove in d05: overflow
+rv_border.kt:11:56: error: [korrekt] cannot prove in d07: lossy toInt
+rv_border.kt:12:39: error: [korrekt] cannot prove in d08: division
+rv_border.kt:12:39: error: [korrekt] cannot prove in d08: value of d08
+rv_border.kt:12:51: error: [korrekt] cannot prove in d08: division
+rv_border.kt:15:50: error: [korrekt] cannot prove in d11: overflow
+rv_border.kt:16:40: error: [korrekt] cannot prove in d12: division
+rv_border.kt:16:40: error: [korrekt] cannot prove in d12: value of d12
+rv_border.kt:17:40: error: [korrekt] cannot prove in d13: division
+rv_border.kt:17:40: error: [korrekt] cannot prove in d13: value of d13
+rv_border.kt:19:43: error: [korrekt] cannot prove in d15: overflow
+rv_border.kt:21:65: error: [korrekt] cannot prove in d17: lossy toInt
+rv_border.kt:22:44: error: [korrekt] cannot prove in d18: overflow
+rv_border.kt:23:44: error: [korrekt] cannot prove in d19: overflow
+rv_border.kt:23:55: error: [korrekt] cannot prove in d19: overflow
+rv_border.kt:24:40: error: [korrekt] cannot prove in d20: overflow
+rv_border.kt:25:40: error: [korrekt] cannot prove in d21: overflow
+rv_border.kt:31:40: error: [korrekt] cannot prove in d27: overflow
+rv_border.kt:32:40: error: [korrekt] cannot prove in d28: overflow
+rv_border.kt:32:40: error: [korrekt] cannot prove in d28: overflow

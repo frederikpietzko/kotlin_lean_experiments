@@ -1,0 +1,4 @@
+d_condReturn.kt:51:25: error: [korrekt] cannot prove in condReturnAlwaysWrong: ensures of condReturnAlwaysWrong
+d_condReturn.kt:63:25: error: [korrekt] cannot prove in condReturnEitherWrong: ensures of condReturnEitherWrong
+d_condReturn.kt:87:25: error: [korrekt] cannot prove in condReturnAndWrong: ensures of condReturnAndWrong
+d_condReturn.kt:111:25: error: [korrekt] cannot prove in condReturnThirdWrong: ensures of condReturnThirdWrong

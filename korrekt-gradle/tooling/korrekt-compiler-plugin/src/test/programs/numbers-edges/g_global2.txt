@@ -1,0 +1,1 @@
+g_global2.kt:5:1: error: [korrekt] outside the strict core: top-level property limit (state is not allowed; constants need 'const val')

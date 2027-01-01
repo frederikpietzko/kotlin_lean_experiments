@@ -1,0 +1,4 @@
+c_flags.kt:6:66: error: [korrekt] cannot prove in eqBad: ensures of eqBad
+c_flags.kt:8:54: error: [korrekt] cannot prove in flipBad: ensures of flipBad
+c_flags.kt:9:79: error: [korrekt] cannot prove in sum: overflow
+c_flags.kt:10:95: error: [korrekt] cannot prove in sumBad: ensures of sumBad

@@ -1,0 +1,1 @@
+d_forBounds.kt:23:25: error: [korrekt] cannot prove in forBoundReadsWrong: ensures of forBoundReadsWrong

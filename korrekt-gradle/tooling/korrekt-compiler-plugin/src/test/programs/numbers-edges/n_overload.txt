@@ -1,0 +1,3 @@
+n_overload.kt:6:1: error: [korrekt] outside the strict core: a second function named ov; overloads are not supported yet
+n_overload.kt:9:1: error: [korrekt] outside the strict core: a second function named dbl; overloads are not supported yet
+n_overload.kt:11:20: error: [korrekt] outside the strict core: a second function named <get-half>; overloads are not supported yet

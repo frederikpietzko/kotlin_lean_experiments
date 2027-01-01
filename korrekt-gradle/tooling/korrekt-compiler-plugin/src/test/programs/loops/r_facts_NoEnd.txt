@@ -1,0 +1,2 @@
+r_facts_NoEnd.kt:5:1: error: [korrekt] cannot prove in loopF: obligation
+r_facts_NoEnd.kt:10:1: error: [korrekt] cannot prove in liarF: obligation

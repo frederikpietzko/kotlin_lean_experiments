@@ -39,6 +39,7 @@ class KorrektCommandLineProcessor : CommandLineProcessor {
     override val pluginId = PLUGIN_ID
     override val pluginOptions = listOf(
         CliOption("lean", "<dir>", "Lean installation (the directory that contains bin/lean), for the checker 'lean'; default: the checker fetches Lean itself", required = false),
+        CliOption("viper", "<dir>", "Viper tools (the directory that contains backends/viperserver.jar and z3/bin/z3), for the checker 'viper'; default: the checker fetches them itself", required = false),
         CliOption("tools", "<dir>", "directory for the tools that checkers fetch themselves, such as Lean, shared by all compilations on this machine; default: .korrekt in the home directory", required = false),
         CliOption("download", "true|false", "false: a checker does not fetch a tool that is missing, and says so instead", required = false),
         CliOption("work", "<dir>", "directory for what translators and checkers write, such as the generated Lean files"),
@@ -64,7 +65,9 @@ class KorrektCommandLineProcessor : CommandLineProcessor {
         if (option.optionName == "set") {
             val key = value.substringBefore('=')
             if ('=' !in value || pluginOptions.any { it.optionName == key }) throw CliOptionProcessingException("korrekt: 'set' needs <key>=<value> with a key that is no option of the plugin itself, not '$value'")
-            return configuration.put(OPTIONS, old + (key to value.substringAfter('=')))
+            // The keys that were given, under the name of the option itself, which no key can have: the settings do not say which keys they
+            // have, and so an implementation can see a key of its own that it does not know (`set=viper.limt=30`).
+            return configuration.put(OPTIONS, old + (key to value.substringAfter('=')) + ("set" to (old["set"]?.let { "$it,$key" } ?: key)))
         }
         val all = if (option.allowMultipleOccurrences && option.optionName in old) old.getValue(option.optionName) + "," + value else value
         configuration.put(OPTIONS, old + (option.optionName to all))

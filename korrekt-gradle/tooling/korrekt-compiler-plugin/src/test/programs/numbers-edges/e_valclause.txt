@@ -1,0 +1,2 @@
+e_valclause.kt:5:37: error: [korrekt] outside the strict core: contract clause must be a single expression
+e_valclause.kt:6:58: error: [korrekt] outside the strict core: contract clause must be a single expression

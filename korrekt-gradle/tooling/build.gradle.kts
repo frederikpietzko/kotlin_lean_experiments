@@ -12,9 +12,10 @@ allprojects {
 }
 
 /** The modules that the compiler plugin consists of. They are built alike; each build file only says what the module needs. */
-val parts = setOf("korrekt-pipeline", "korrekt-frontend", "korrekt-subset", "korrekt-ownership", "korrekt-threads", "korrekt-lean", "korrekt-lean-translator", "korrekt-lean-checker", "korrekt-compiler-plugin")
+val parts = setOf("korrekt-pipeline", "korrekt-frontend", "korrekt-subset", "korrekt-ownership", "korrekt-threads", "korrekt-lean", "korrekt-lean-translator", "korrekt-lean-checker",
+    "korrekt-viper", "korrekt-viper-translator", "korrekt-viper-checker", "korrekt-compiler-plugin")
 /** Those that read the compiler's tree of the program. Its API is unstable: they work with exactly the Kotlin version in libs.versions.toml. */
-val readers = setOf("korrekt-frontend", "korrekt-subset", "korrekt-ownership", "korrekt-threads", "korrekt-lean-translator", "korrekt-compiler-plugin")
+val readers = setOf("korrekt-frontend", "korrekt-subset", "korrekt-ownership", "korrekt-threads", "korrekt-lean-translator", "korrekt-viper-translator", "korrekt-compiler-plugin")
 
 subprojects {
     // `./gradlew publish` in this folder writes a Maven repository to tooling/build/repo. Nothing leaves the machine.

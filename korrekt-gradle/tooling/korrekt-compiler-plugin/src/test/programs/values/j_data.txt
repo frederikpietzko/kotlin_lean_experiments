@@ -1,0 +1,4 @@
+j_data.kt:29:43: error: [korrekt] cannot prove in initOk: init check of Range
+j_data.kt:30:68: error: [korrekt] cannot prove in initCopy: init check of Range
+j_data.kt:39:82: error: [korrekt] cannot prove in nullBang: null check
+j_data.kt:48:99: error: [korrekt] cannot prove in pathBang: null check

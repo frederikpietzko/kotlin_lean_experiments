@@ -1,0 +1,1 @@
+Core.kt:8:28: error: [korrekt] outside the strict core: kotlin.Int.Companion.<get-MAX_VALUE> here is not the one of Kotlin's library: a declaration that only has that name is not supported

@@ -1,0 +1,2 @@
+1 functions proved (1 automatically, 0 by hand)
+  bank.core.isBox  automatically

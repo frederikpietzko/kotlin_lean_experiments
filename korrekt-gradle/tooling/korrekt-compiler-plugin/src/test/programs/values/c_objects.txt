@@ -1,0 +1,3 @@
+c_objects.kt:10:47: error: [korrekt] cannot prove in cmdBad: ensures of cmdBad
+c_objects.kt:12:50: error: [korrekt] cannot prove in mkBad: ensures of mkBad
+c_objects.kt:16:58: error: [korrekt] cannot prove in moveEqBad: ensures of moveEqBad

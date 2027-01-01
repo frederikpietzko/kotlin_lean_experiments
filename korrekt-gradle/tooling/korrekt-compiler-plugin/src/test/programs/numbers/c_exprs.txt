@@ -1,0 +1,10 @@
+c_exprs.kt:5:76: error: [korrekt] cannot prove in addBad: overflow
+c_exprs.kt:8:39: error: [korrekt] cannot prove in toIntBad: lossy toInt
+c_exprs.kt:10:34: error: [korrekt] cannot prove in negBad: overflow
+c_exprs.kt:13:80: error: [korrekt] cannot prove in shortBad: value of shortBad
+c_exprs.kt:13:90: error: [korrekt] cannot prove in shortBad: division
+c_exprs.kt:16:71: error: [korrekt] cannot prove in notBad: ensures of notBad
+c_exprs.kt:19:46: error: [korrekt] cannot prove in longBad: overflow
+c_exprs.kt:24:57: error: [korrekt] cannot prove in rangeBad: ensures of rangeBad
+c_exprs.kt:26:80: error: [korrekt] cannot prove in snapBad: ensures of snapBad
+c_exprs.kt:31:74: error: [korrekt] cannot prove in boolEqBad: ensures of boolEqBad

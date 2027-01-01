@@ -1,0 +1,1 @@
+h_compareto.kt:8:29: error: [korrekt] cannot prove in less: ensures of less

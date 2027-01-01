@@ -1,0 +1,1 @@
+x_nullbang2.kt:9:69: error: [korrekt] outside the strict core: type kotlin.Nothing? is not a core type (core data consists of core classes, Int, Long, Boolean and String)

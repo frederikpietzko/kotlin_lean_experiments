@@ -1,0 +1,1 @@
+c_length.kt:4:36: error: [korrekt] outside the strict core: property length of kotlin.String is outside the core subset

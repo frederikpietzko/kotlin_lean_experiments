@@ -1,0 +1,1 @@
+c_control.kt:4:57: error: [korrekt] outside the strict core: string literals in the core may not contain control characters or surrogates

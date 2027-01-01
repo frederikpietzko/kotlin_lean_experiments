@@ -1,0 +1,3 @@
+r_control_condAssign.kt:7:25: error: [korrekt] cannot prove in condAssign: ensures of condAssign
+r_control_condAssign.kt:10:21: error: [korrekt] cannot prove in condAssign: invariant
+r_control_condAssign.kt:23:21: error: [korrekt] cannot prove in condAssignOk: invariant

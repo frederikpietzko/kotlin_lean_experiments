@@ -1,0 +1,1 @@
+c_whennull.kt:6:51: error: [korrekt] cannot prove in codeBad: ensures of codeBad

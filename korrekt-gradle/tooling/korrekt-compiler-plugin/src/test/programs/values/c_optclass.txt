@@ -1,0 +1,7 @@
+c_optclass.kt:6:50: error: [korrekt] cannot prove in findBad: ensures of findBad
+c_optclass.kt:8:51: error: [korrekt] cannot prove in findNBad: ensures of findNBad
+c_optclass.kt:10:58: error: [korrekt] cannot prove in isOneBad: ensures of isOneBad
+c_optclass.kt:12:51: error: [korrekt] cannot prove in viaFindBad: ensures of viaFindBad
+c_optclass.kt:14:51: error: [korrekt] cannot prove in widenBad: ensures of widenBad
+c_optclass.kt:16:69: error: [korrekt] cannot prove in twoOptsBad: ensures of twoOptsBad
+c_optclass.kt:18:65: error: [korrekt] cannot prove in bangBad: null check

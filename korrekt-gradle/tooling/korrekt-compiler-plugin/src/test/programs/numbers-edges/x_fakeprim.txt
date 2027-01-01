@@ -1,0 +1,2 @@
+Core.kt:8:18: error: [korrekt] outside the strict core: kotlin.Int.toInt here is not the one of Kotlin's library: a declaration that only has that name is not supported
+Core.kt:8:34: error: [korrekt] outside the strict core: kotlin.Int.plus here is not the one of Kotlin's library: a declaration that only has that name is not supported

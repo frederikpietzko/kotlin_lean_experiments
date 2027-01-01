@@ -1,0 +1,1 @@
+c_invself.kt:5:63: error: [korrekt] outside the strict core: an init check cannot call len, because len itself works with Node; call functions that get properties as arguments

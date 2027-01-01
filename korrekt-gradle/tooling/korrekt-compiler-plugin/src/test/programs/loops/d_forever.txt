@@ -1,0 +1,1 @@
+d_forever.kt:22:25: error: [korrekt] cannot prove in foreverWrong: ensures of foreverWrong

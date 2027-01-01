@@ -1,0 +1,1 @@
+h_companion2.kt:6:5: error: [korrekt] outside the strict core: core class Limits may only have primary-constructor properties, final functions and computed properties

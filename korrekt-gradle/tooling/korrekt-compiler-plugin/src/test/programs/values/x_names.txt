@@ -1,0 +1,4 @@
+x_names.kt:12:62: error: [korrekt] cannot prove in twoApartFails: ensures of twoApartFails
+x_names.kt:13:69: error: [korrekt] cannot prove in twoSwapFails: ensures of twoSwapFails
+x_names.kt:15:66: error: [korrekt] cannot prove in digitsApartFails: ensures of digitsApartFails
+x_names.kt:17:66: error: [korrekt] cannot prove in makerApartFails: ensures of makerApartFails

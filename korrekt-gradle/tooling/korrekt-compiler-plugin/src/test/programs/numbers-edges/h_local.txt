@@ -1,0 +1,1 @@
+h_local.kt:7:5: error: [korrekt] outside the strict core: IrFunctionImpl is outside the core subset

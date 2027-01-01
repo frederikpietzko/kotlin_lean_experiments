@@ -1,0 +1,21 @@
+n_wrong.kt:14:65: error: [korrekt] cannot prove in notLeft: null check
+n_wrong.kt:16:62: error: [korrekt] cannot prove in otherWay: null check
+n_wrong.kt:18:79: error: [korrekt] cannot prove in andNotOr: null check
+n_wrong.kt:20:106: error: [korrekt] cannot prove in otherBranch: null check
+n_wrong.kt:22:89: error: [korrekt] cannot prove in behindBranch: null check
+n_wrong.kt:24:91: error: [korrekt] cannot prove in varChanged: null check
+n_wrong.kt:26:60: error: [korrekt] cannot prove in varChecked: null check
+n_wrong.kt:26:79: error: [korrekt] cannot prove in varChecked: null check
+n_wrong.kt:28:97: error: [korrekt] cannot prove in pathOfVar: null check
+n_wrong.kt:29:72: error: [korrekt] cannot prove in pathOfVarChecked: null check
+n_wrong.kt:29:98: error: [korrekt] cannot prove in pathOfVarChecked: null check
+n_wrong.kt:31:79: error: [korrekt] cannot prove in otherPath: null check
+n_wrong.kt:33:66: error: [korrekt] cannot prove in checkInBranch: null check
+n_wrong.kt:33:97: error: [korrekt] cannot prove in checkInBranch: null check
+n_wrong.kt:35:60: error: [korrekt] cannot prove in checkInAnd: null check
+n_wrong.kt:35:98: error: [korrekt] cannot prove in checkInAnd: null check
+n_wrong.kt:37:74: error: [korrekt] cannot prove in oneLevel: null check
+n_wrong.kt:40:55: error: [korrekt] cannot prove in notCircleBad: ensures of notCircleBad
+n_wrong.kt:42:54: error: [korrekt] cannot prove in caseNotLeft: ensures of caseNotLeft
+n_wrong.kt:44:63: error: [korrekt] cannot prove in otherShape: ensures of otherShape
+n_wrong.kt:46:101: error: [korrekt] cannot prove in shadow: null check

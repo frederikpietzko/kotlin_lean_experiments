@@ -1,0 +1,2 @@
+t_k.kt:5:33: error: [korrekt] cannot prove in careless: requires of g
+t_k.kt:8:79: error: [korrekt] cannot prove in careless: ensures of careless

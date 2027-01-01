@@ -1,0 +1,3 @@
+l_condCall.kt:10:25: error: [korrekt] cannot prove in condIsCall: ensures of condIsCall
+l_condCall.kt:23:25: error: [korrekt] cannot prove in condIsCallWrong: ensures of condIsCallWrong
+l_condCall.kt:50:25: error: [korrekt] cannot prove in condIsCallKnownWrong: ensures of condIsCallKnownWrong

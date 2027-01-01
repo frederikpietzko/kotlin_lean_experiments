@@ -1,0 +1,6 @@
+l_jumps.kt:9:25: error: [korrekt] cannot prove in findStop: ensures of findStop
+l_jumps.kt:40:21: error: [korrekt] cannot prove in breakAfterChange: invariant
+l_jumps.kt:51:25: error: [korrekt] cannot prove in breakOnly: ensures of breakOnly
+l_jumps.kt:84:51: error: [korrekt] cannot prove in continueBreaks: invariant
+l_jumps.kt:94:1: error: [korrekt] cannot prove in continueSpins: obligation
+l_jumps.kt:123:25: error: [korrekt] cannot prove in firstAboveWrong: ensures of firstAboveWrong

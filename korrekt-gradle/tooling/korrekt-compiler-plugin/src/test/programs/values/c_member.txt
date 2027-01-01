@@ -1,0 +1,3 @@
+c_member.kt:9:45: error: [korrekt] cannot prove in lowBad: ensures of lowBad
+c_member.kt:12:80: error: [korrekt] cannot prove in useMemberBad: overflow
+c_member.kt:12:59: error: [korrekt] cannot prove in useMemberBad: ensures of useMemberBad

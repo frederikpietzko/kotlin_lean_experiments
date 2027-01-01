@@ -1,6 +1,6 @@
-# korrekt: Kotlin rules, proved in Lean
+# korrekt: Kotlin rules, proved by the compiler
 
-You write the rules of a function next to its code. The compiler plugin translates both to [Lean](https://lean-lang.org), proves that the code keeps the rules **for every input**, and fails the build if it cannot.
+You write the rules of a function next to its code. The compiler plugin translates both to [Lean](https://lean-lang.org), or on request to [Viper](https://viper.ethz.ch), proves that the code keeps the rules **for every input**, and fails the build if it cannot.
 
 ```kotlin
 fun decideTransfer(from: Account, to: Account, amount: Long, spentToday: Long): TransferDecision {
@@ -20,13 +20,13 @@ mise run check                  # prove, build and test everything
 mise run run:desktop            # or run:exchange, run:breaker, run:metrics, run:logs, run:jobs, run:spring-boot, run:ktor, run:java, run:getting-started
 ```
 
-Without mise: install Java 21 or newer, then use `./gradlew korrektVerify` and `./gradlew check`. A Lean 4.37.1 that is installed already is found (`LEAN_HOME`, mise, elan, `PATH`). Otherwise the first build fetches it into `~/.korrekt`: about 1 GB to download, 3.5 GB on disk.
+Without mise: install Java 21 or newer, then use `./gradlew korrektVerify` and `./gradlew check`. A Lean 4.37.1 that is installed already is found (`LEAN_HOME`, mise, elan, `PATH`). Otherwise the first build fetches it into `~/.korrekt`: about 1 GB to download, 3.5 GB on disk. With `-Pkorrekt.translator=viper`, the build uses Viper and needs no Lean: [what is different then](tooling/README.md#the-viper-backend).
 
 ## What is here
 
 | Module | What it shows |
 |---|---|
-| [`tooling`](tooling/README.md) | Gradle plugin, compiler plugin and contract API. **How to use it in your own build, the Kotlin subset, and what you have to trust.** Also how the compiler plugin is built: a pipeline in which the translator and the checker can be exchanged |
+| [`tooling`](tooling/README.md) | Gradle plugin, compiler plugin and contract API. **How to use it in your own build, the Kotlin subset, and what you have to trust.** Also how the compiler plugin is built: a pipeline in which the translator and the checker can be exchanged, with one of each for Lean and for Viper |
 | [`samples/getting-started`](samples/getting-started/README.md) | Order life cycle. One module, of which one package is verified |
 | [`samples/spring-boot`](samples/spring-boot/README.md) | Bank transfers over REST, with a database and transactions |
 | [`samples/ktor`](samples/ktor/README.md) | Rate limiter as a Ktor plugin. Contains the only hand-written proof |
@@ -43,6 +43,8 @@ Without mise: install Java 21 or newer, then use `./gradlew korrektVerify` and `
 ## Is it useful?
 
 **Yes, for a narrow kind of code: small decision logic with integers and states, where a mistake is expensive.** Money, limits, quotas, life cycles, permissions. Since mutable objects are supported, also small data structures that change in place. **Not yet for typical business code**, mainly because lists are missing.
+
+Everything in this section was measured and written down with the Lean backend, except [Lean or Viper](#lean-or-viper).
 
 ### What it found
 
@@ -112,15 +114,58 @@ The four samples with borrowing and threads were measured in the same way:
 - The time is only spent when the core changes. An unchanged core costs nothing, and other targets reuse the proof.
 - **A failing proof can take longer**: up to 38 s instead of 12 s for the rate limiter. For the log merge it is about the same as for the right version. (Apple Silicon Mac, one build at a time.)
 
+### Lean or Viper
+
+**Viper is the better fit for this task.** It is faster with every program that was measured, and it needs no proof by hand for any of the samples. What speaks for Lean is that a small kernel checks each proof again. The mistakes that were found in this tool are not where that kernel looks.
+
+One compilation at a time on a quiet Apple M5 Max, from scratch, with the compiler on the command line. Median of three runs, which differed by at most 6 %:
+
+| Core | Lean | Viper | Lean takes … times as long |
+|---|---|---|---|
+| Orders | 8.1 s | 5.6 s | 1.4 |
+| Transfers | 10.5 s | 5.1 s | 2.1 |
+| Rate limiter | 14.7 s | 4.8 s | 3.1 |
+| VAT, payment plan | 11.2 s | 4.7 s | 2.4 |
+| Bill splitter | 17.9 s | 4.8 s | 3.7 |
+| Job queue | 12.0 s | 5.7 s | 2.1 |
+| Circuit breaker | 12.4 s | 5.4 s | 2.3 |
+| Metrics | 25.9 s | 6.6 s | 3.9 |
+| Order book | 50.0 s | 7.9 s | 6.3 |
+| Log merge | 79.7 s | 6.0 s | 13.3 |
+| **All ten** | **242 s** | **57 s** | **4.3** |
+| Eleven folders of the tests, eight of them with mistakes | 161 s | 57 s | 2.8 |
+
+- **Lean gets slow with lists, Viper hardly does.** With Viper, every core takes between 4.7 and 7.9 seconds. Most of that is there for the smallest one too.
+- All 21 programs together need 767 s of processor time with Lean and 374 s with Viper. For small programs there is no gain: the orders and three of the test folders need a little more with Viper.
+- All samples with their tests from scratch in one Gradle build: 1 m 54 s with Lean, 21 s with Viper (one run each).
+
+| | Lean | Viper |
+|---|---|---|
+| What stands behind a yes | A proof that an independent kernel checks again | The word of Silicon and Z3, and axioms |
+| True claims that are not proved automatically | Write the proof by hand, in Lean | Change the contract or split the function. There are no proofs by hand |
+| The five functions of the samples and tests with a proof by hand | Need it | Four are proved without one, and one is not proved: that appending lists is associative |
+| 137 mistakes put into five cores | 122 rejected by proof, 14 before it, 1 accepted that breaks no contract | The same 137 answers |
+| An input that shows the mistake | For 76 of the 122 | Never |
+| Comparing the translation with the JVM | The generated program runs, so millions of calls are cheap | Each result has to become a claim, so it is slow |
+| Eight folders of tests with mistakes | 6 to 28 s each | 4 to 7 s each. But two random functions with a wrong claim got no answer in 15 minutes. A build stops after five (`-Pkorrekt.timeout`), and that proves nothing |
+| Kotlin that it accepts | More, and some of it is translated wrongly | Less: [what it refuses](tooling/README.md#what-it-refuses-that-lean-accepts) |
+| To download, and on disk | About 1 GB, 3.5 GB | About 120 MB, 190 MB |
+| Translator, checker and model | 2,600 lines | 6,200 lines |
+
+- **Known false proofs.** While the Viper backend was written and compared with Lean, [49 ways](tooling/known-bugs/README.md#false-claims-that-are-proved) turned up to get something false proved with Lean. They are not fixed yet. Some need odd code, such as a Java class named `kotlin`. Others are ordinary: a `for` loop whose bound changes a variable. The kernel cannot notice any of them, because it is handed a correct proof about the wrong program. Viper proves one of the 49, [calls from Java past a `requires`](tooling/known-bugs/entries/F45.md).
+- **That part of the comparison is not fair to Lean.** The Viper translator came second, and was written and tested with these mistakes in view. It says more about the two translators than about the two provers. After the last changes, the Viper backend was attacked once more: for 12,888 calls of random functions, the result of the JVM was claimed once right and once wrong, and nothing wrong was proved. That is little: the Lean translation had passed comparisons with millions of calls, and they had not shown the 49.
+- **Take Lean** if nobody should have to trust a large solver, if you want an input that shows the mistake, or if a core needs laws that only a person can prove. For that, the known errors have to be fixed first.
+- Each can be used on the same core, so a build server could run both. A wrong translation by one of them would then have to be wrong in the other as well. The stages in front are shared, and mistakes there can show up in both.
+
 ### Pros
 
 - Overflow, division by zero, failing `init` checks and reachable exceptions are found without writing a contract at all.
 - Errors appear at the Kotlin line, in the terminal, in Gradle and in Xcode, usually with an input that shows the problem.
-- Most proofs need no Lean: 116 of 117.
+- Most proofs need no Lean written by hand: 116 of 117.
 - With mutable objects, the ownership check rules out a whole class of mistakes (two owners, use after handing over) within about two seconds and without any contract.
 - [Data races](tooling/README.md#several-threads) on objects of the core are compile errors, also in the unverified code around it.
 - It fits into normal builds. Frameworks, Java and iOS do not notice that the core is verified, and contracts are removed from the compiled code.
-- A proof cannot be faked by accident or by an AI assistant that takes a shortcut: an independent kernel checks every one of them. That makes it interesting for generated code, where the person reads the contract instead of the code.
+- A proof cannot be faked by accident or by an AI assistant that takes a shortcut: an independent kernel checks every one of them. (With Viper there is [no such check](tooling/README.md#what-you-have-to-trust).) That makes it interesting for generated code, where the person reads the contract instead of the code.
 
 ### Cons
 
@@ -129,7 +174,7 @@ The four samples with borrowing and threads were measured in the same way:
 - **The proof stops at the edge of the core.** With the row lock removed, the verified bank still creates money under parallel transfers. SQL, JSON, clocks and wiring need tests as before.
 - You learn a new skill: writing contracts that say enough. The compiler cannot tell you that one is missing.
 - It is tied to exactly Kotlin 2.5.0, because compiler plugins use unstable compiler interfaces. Each Kotlin release needs work.
-- It is a prototype with one author. The tests here found several bugs in the tool itself, and with some of them [false statements were proved](tooling/README.md#what-you-have-to-trust). They are fixed, but there may be more: **the worst one had been there since the first version** and was only found while writing the last four samples. It could swap the two cases of a null check. No sample was affected, but nobody would have noticed.
+- It is a prototype with one author. The tests here found several bugs in the tool itself, and with some of them [false statements were proved](tooling/README.md#what-you-have-to-trust). Those are fixed. [49 more](#lean-or-viper) that were found later are not, all with the Lean backend and one of them with Viper too. **The worst of the fixed ones had been there since the first version** and was only found while writing the last four samples. It could swap the two cases of a null check. No sample was affected, but nobody would have noticed.
 
 ### How far to trust this assessment
 
@@ -148,4 +193,4 @@ The same AI assistant wrote the tool, the samples and this text. The samples wer
 - Tested on macOS with Apple Silicon only. The API is also built for Linux and Windows, but nothing was run there.
 - The iOS app was compiled and linked for the simulator, but never started, because no simulator runtime is installed on this machine.
 - The plugin is not published anywhere. `mise run publish` writes a local Maven repository to `tooling/build/repo`.
-- Lean is the only prover that was tried. The translator and the checker can be exchanged ([how](tooling/README.md#trying-another-prover)), but nobody has written a second one. So it is not known how well the part that all translators share fits Rocq, Viper or an SMT solver.
+- There are two provers, Lean and Viper. The two do not accept exactly the same programs: [what only Viper refuses](tooling/README.md#what-it-refuses-that-lean-accepts). Nobody has tried Rocq, or an SMT solver without Viper.

@@ -1,0 +1,2 @@
+c_var.kt:6:56: error: [korrekt] cannot prove in varsBad: ensures of varsBad
+c_var.kt:8:51: error: [korrekt] cannot prove in varNullBad: ensures of varNullBad

@@ -1,0 +1,18 @@
+c_polarity.kt:7:24: error: [korrekt] cannot prove in pos: require
+c_polarity.kt:9:48: error: [korrekt] cannot prove in polNotF: ensures of polNotF
+c_polarity.kt:11:51: error: [korrekt] cannot prove in polOrLeftF: ensures of polOrLeftF
+c_polarity.kt:13:51: error: [korrekt] cannot prove in polAndNegF: ensures of polAndNegF
+c_polarity.kt:15:69: error: [korrekt] cannot prove in polEqF: ensures of polEqF
+c_polarity.kt:16:69: error: [korrekt] cannot prove in polNeF: ensures of polNeF
+c_polarity.kt:17:51: error: [korrekt] cannot prove in polIfCondF: ensures of polIfCondF
+c_polarity.kt:18:53: error: [korrekt] cannot prove in polIfBranchF: ensures of polIfBranchF
+c_polarity.kt:20:48: error: [korrekt] cannot prove in polArgF: ensures of polArgF
+c_polarity.kt:21:51: error: [korrekt] cannot prove in polArgNegF: ensures of polArgNegF
+c_polarity.kt:22:52: error: [korrekt] cannot prove in polBoolArgF: ensures of polBoolArgF
+c_polarity.kt:24:50: error: [korrekt] cannot prove in polRangeF: ensures of polRangeF
+c_polarity.kt:25:49: error: [korrekt] cannot prove in polWhenF: ensures of polWhenF
+c_polarity.kt:26:54: error: [korrekt] cannot prove in polRequireFnF: ensures of polRequireFnF
+c_polarity.kt:27:54: error: [korrekt] cannot prove in polNestedNotF: ensures of polNestedNotF
+c_polarity.kt:28:49: error: [korrekt] cannot prove in polImplF: ensures of polImplF
+c_polarity.kt:29:85: error: [korrekt] cannot prove in polLetF: ensures of polLetF
+c_polarity.kt:30:48: error: [korrekt] cannot prove in polRemF: ensures of polRemF

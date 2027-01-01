@@ -1,0 +1,3 @@
+h_delegate.kt:11:1: error: [korrekt] outside the strict core: a core class that implements an interface with 'by' is not supported yet
+h_delegate.kt:12:1: error: [korrekt] outside the strict core: a core class that implements an interface with 'by' is not supported yet
+h_delegate.kt:13:1: error: [korrekt] outside the strict core: a core class that implements an interface with 'by' is not supported yet

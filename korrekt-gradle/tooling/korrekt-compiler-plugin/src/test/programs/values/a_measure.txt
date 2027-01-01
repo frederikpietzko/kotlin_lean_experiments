@@ -1,0 +1,6 @@
+a_measure.kt:22:1: error: [korrekt] cannot prove in other: obligation
+a_measure.kt:23:1: error: [korrekt] cannot prove in ownFails: obligation
+a_measure.kt:25:1: error: [korrekt] cannot prove in keepList: obligation
+a_measure.kt:28:1: error: [korrekt] cannot prove in walkFails: obligation
+a_measure.kt:30:1: error: [korrekt] cannot prove in nodesAnyFails: obligation
+a_measure.kt:33:1: error: [korrekt] cannot prove in ownTrFails: obligation

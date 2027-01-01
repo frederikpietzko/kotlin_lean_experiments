@@ -1,0 +1,6 @@
+r_facts_chainWrong.kt:35:25: error: [korrekt] cannot prove in fWrong: ensures of fWrong
+r_facts_chainWrong.kt:42:25: error: [korrekt] cannot prove in gWrong: ensures of gWrong
+r_facts_chainWrong.kt:73:25: error: [korrekt] cannot prove in usesLoose: ensures of usesLoose
+r_facts_chainWrong.kt:79:25: error: [korrekt] cannot prove in mentionsLoose: ensures of mentionsLoose
+r_facts_chainWrong.kt:103:25: error: [korrekt] cannot prove in f3Wrong: ensures of f3Wrong
+r_facts_chainWrong.kt:89:16: error: [korrekt] cannot prove in callsOutside: requires of g2

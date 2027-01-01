@@ -1,0 +1,2 @@
+d_forLong.kt:11:5: error: [korrekt] outside the strict core: for loops are supported over 'a until b' / 'a..<b' with Int bounds only
+d_forLong.kt:17:5: error: [korrekt] outside the strict core: for loops are supported over 'a until b' / 'a..<b' with Int bounds only

@@ -1,0 +1,17 @@
+j_more.kt:26:104: error: [korrekt] cannot prove in defaults: init check of Opts
+j_more.kt:27:49: error: [korrekt] cannot prove in defaultsInit: init check of Opts
+j_more.kt:27:65: error: [korrekt] cannot prove in defaultsInit: overflow
+j_more.kt:27:65: error: [korrekt] cannot prove in defaultsInit: overflow
+j_more.kt:28:145: error: [korrekt] cannot prove in namedArgs: overflow
+j_more.kt:37:199: error: [korrekt] cannot prove in deepCopy: overflow
+j_more.kt:37:199: error: [korrekt] cannot prove in deepCopy: overflow
+j_more.kt:37:199: error: [korrekt] cannot prove in deepCopy: overflow
+j_more.kt:45:44: error: [korrekt] cannot prove in litInit: init check of Lit
+j_more.kt:45:59: error: [korrekt] cannot prove in litInit: overflow
+j_more.kt:47:83: error: [korrekt] cannot prove in extension: overflow
+j_more.kt:48:84: error: [korrekt] cannot prove in requireNull: require
+j_more.kt:48:142: error: [korrekt] cannot prove in requireNull: overflow
+j_more.kt:49:72: error: [korrekt] cannot prove in errorCall: error
+j_more.kt:50:107: error: [korrekt] cannot prove in bangs: null check
+j_more.kt:50:111: error: [korrekt] cannot prove in bangs: null check
+j_more.kt:52:179: error: [korrekt] cannot prove in shadowing: overflow

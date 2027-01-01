@@ -1,0 +1,24 @@
+g_shapes.kt:6:45: error: [korrekt] cannot prove in eightF: ensures of <get-eightF>
+g_shapes.kt:7:44: error: [korrekt] cannot prove in useSevenF: ensures of useSevenF
+g_shapes.kt:11:41: error: [korrekt] cannot prove in useC0F: ensures of useC0F
+g_shapes.kt:13:25: error: [korrekt] cannot prove in unitF: ensures of unitF
+g_shapes.kt:15:70: error: [korrekt] cannot prove in callUnitF: ensures of callUnitF
+g_shapes.kt:18:43: error: [korrekt] cannot prove in useBoolF: ensures of useBoolF
+g_shapes.kt:21:25: error: [korrekt] cannot prove in sq: overflow
+g_shapes.kt:23:31: error: [korrekt] cannot prove in plus1: overflow
+g_shapes.kt:24:68: error: [korrekt] cannot prove in extF: ensures of extF
+g_shapes.kt:25:58: error: [korrekt] cannot prove in dfl: overflow
+g_shapes.kt:25:58: error: [korrekt] cannot prove in dfl: overflow
+g_shapes.kt:26:68: error: [korrekt] cannot prove in dflF: ensures of dflF
+g_shapes.kt:28:75: error: [korrekt] cannot prove in boolParamF: ensures of boolParamF
+g_shapes.kt:30:90: error: [korrekt] cannot prove in longParamF: ensures of longParamF
+g_shapes.kt:32:49: error: [korrekt] cannot prove in useExprF: ensures of useExprF
+g_shapes.kt:33:50: error: [korrekt] cannot prove in whenMissF: ensures of whenMissF
+g_shapes.kt:34:50: error: [korrekt] cannot prove in whenOverF: ensures of whenOverF
+g_shapes.kt:36:45: error: [korrekt] cannot prove in midF: ensures of midF
+g_shapes.kt:38:71: error: [korrekt] cannot prove in condEffF: ensures of condEffF
+g_shapes.kt:39:68: error: [korrekt] cannot prove in shortF: division
+g_shapes.kt:41:51: error: [korrekt] cannot prove in deadAfterF: ensures of deadAfterF
+g_shapes.kt:42:29: error: [korrekt] cannot prove in requireF: require
+g_shapes.kt:44:38: error: [korrekt] cannot prove in errorF: error
+g_shapes.kt:46:44: error: [korrekt] cannot prove in todoF: TODO

@@ -1,0 +1,15 @@
+d_inv.kt:12:51: error: [korrekt] cannot prove in centsBad: ensures of centsBad
+d_inv.kt:15:66: error: [korrekt] cannot prove in limitParamBad: ensures of limitParamBad
+d_inv.kt:18:54: error: [korrekt] cannot prove in caseParamBad: ensures of caseParamBad
+d_inv.kt:23:37: error: [korrekt] cannot prove in makeBad: init check of Money
+d_inv.kt:24:62: error: [korrekt] cannot prove in makeHalfBad: init check of Money
+d_inv.kt:25:80: error: [korrekt] cannot prove in useCents: ensures of useCents
+d_inv.kt:28:42: error: [korrekt] cannot prove in raiseBad: init check of Money
+d_inv.kt:31:70: error: [korrekt] cannot prove in accountLimitBad: init check of Account
+d_inv.kt:33:46: error: [korrekt] cannot prove in bookBad: init check of Book
+d_inv.kt:36:63: error: [korrekt] cannot prove in retCaseBad: ensures of retCaseBad
+d_inv.kt:37:64: error: [korrekt] cannot prove in known: init check of Money
+d_inv.kt:38:66: error: [korrekt] cannot prove in knownBad: init check of Money
+d_inv.kt:38:49: error: [korrekt] cannot prove in knownBad: ensures of knownBad
+d_inv.kt:40:62: error: [korrekt] cannot prove in clauseMadeBad: ensures of clauseMadeBad
+d_inv.kt:42:64: error: [korrekt] cannot prove in clauseCopyBad: ensures of clauseCopyBad

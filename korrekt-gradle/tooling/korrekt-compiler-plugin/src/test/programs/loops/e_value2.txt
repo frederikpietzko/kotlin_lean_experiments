@@ -1,0 +1,1 @@
+e_value2.kt:9:28: error: [korrekt] outside the strict core: IrWhileLoopImpl is outside the core subset

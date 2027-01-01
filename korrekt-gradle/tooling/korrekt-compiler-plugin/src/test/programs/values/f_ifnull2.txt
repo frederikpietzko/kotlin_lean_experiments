@@ -1,0 +1,12 @@
+f_ifnull2.kt:15:78: error: [korrekt] cannot prove in x2F: null check
+f_ifnull2.kt:17:86: error: [korrekt] cannot prove in x3F: null check
+f_ifnull2.kt:21:74: error: [korrekt] cannot prove in x4F: null check
+f_ifnull2.kt:21:74: error: [korrekt] cannot prove in x4F: null check
+f_ifnull2.kt:27:44: error: [korrekt] cannot prove in x5F: ensures of x5F
+f_ifnull2.kt:29:86: error: [korrekt] cannot prove in x6F: null check
+f_ifnull2.kt:33:84: error: [korrekt] cannot prove in x7F: null check
+f_ifnull2.kt:35:84: error: [korrekt] cannot prove in x8F: null check
+f_ifnull2.kt:37:86: error: [korrekt] cannot prove in x9F: null check
+f_ifnull2.kt:39:53: error: [korrekt] cannot prove in x10F: ensures of x10F
+f_ifnull2.kt:39:110: error: [korrekt] cannot prove in x10F: null check
+f_ifnull2.kt:39:124: error: [korrekt] cannot prove in x10F: null check

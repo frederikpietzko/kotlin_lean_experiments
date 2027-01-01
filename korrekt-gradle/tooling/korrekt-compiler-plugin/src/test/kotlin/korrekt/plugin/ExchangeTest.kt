@@ -111,8 +111,8 @@ class ExchangeTest {
     }
 
     @Test fun `parts that do not fit together are an error before anything runs`() {
-        rejected("unknown", "translator=viper", with = "there is no translator 'viper'; on the class path of the plugin are: lean, names, nothing")
-        rejected("unknown2", "checker=z3", with = "there is no checker 'z3'; on the class path of the plugin are: count, lean, names, no, silent")
+        rejected("unknown", "translator=rocq", with = "there is no translator 'rocq'; on the class path of the plugin are: fixed, lean, names, nothing, viper")
+        rejected("unknown2", "checker=z3", with = "there is no checker 'z3'; on the class path of the plugin are: count, lean, names, no, silent, viper")
         rejected("unread", "translator=names", "checker=lean", with = "the translator 'names' writes names problems, and the checker 'lean' does not read them")
         rejected("unread2", "checker=names", with = "the translator 'lean' writes lean problems, and the checker 'names' does not read them")
         rejected("unused", "translator=names", "checker=names", "checker=lean", with = "the checker 'lean' reads lean problems, and no translator writes them")

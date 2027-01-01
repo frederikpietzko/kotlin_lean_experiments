@@ -1,0 +1,5 @@
+a_first.kt:8:17: error: [korrekt] cannot prove in minus: overflow
+a_first.kt:14:17: error: [korrekt] cannot prove in minusBad: overflow
+a_first.kt:12:25: error: [korrekt] cannot prove in minusBad: ensures of minusBad
+a_first.kt:20:12: error: [korrekt] cannot prove in div: division
+a_first.kt:31:33: error: [korrekt] cannot prove in twice: overflow

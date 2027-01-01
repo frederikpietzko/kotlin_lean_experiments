@@ -13,3 +13,5 @@ include(":korrekt-pipeline", ":korrekt-frontend", ":korrekt-compiler-plugin")
 include(":korrekt-subset", ":korrekt-ownership", ":korrekt-threads")
 // Everything about Lean in one project: what the translator and the checker agree on, and nested in it the two themselves.
 include(":korrekt-lean", ":korrekt-lean:korrekt-lean-translator", ":korrekt-lean:korrekt-lean-checker")
+// The same for Viper: another translator and another checker, chosen with the option 'translator'.
+include(":korrekt-viper", ":korrekt-viper:korrekt-viper-translator", ":korrekt-viper:korrekt-viper-checker")

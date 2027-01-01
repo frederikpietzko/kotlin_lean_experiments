@@ -1,0 +1,5 @@
+h_short.kt:7:22: error: [korrekt] outside the strict core: Short literals are outside the core subset
+h_short.kt:12:22: error: [korrekt] outside the strict core: Short literals are outside the core subset
+h_short.kt:18:21: error: [korrekt] outside the strict core: Byte literals are outside the core subset
+h_short.kt:24:21: error: [korrekt] outside the strict core: Byte literals are outside the core subset
+h_short.kt:29:35: error: [korrekt] outside the strict core: Short literals are outside the core subset

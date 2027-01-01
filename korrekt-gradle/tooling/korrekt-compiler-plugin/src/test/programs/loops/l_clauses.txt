@@ -1,0 +1,6 @@
+l_clauses.kt:29:1: error: [korrekt] cannot prove in forMeasureWrong: obligation
+l_clauses.kt:56:25: error: [korrekt] cannot prove in repeatClausesWrong: ensures of repeatClausesWrong
+l_clauses.kt:59:21: error: [korrekt] cannot prove in repeatClausesWrong: invariant
+l_clauses.kt:86:54: error: [korrekt] cannot prove in lambdaInvariantWrong: invariant
+l_clauses.kt:86:54: error: [korrekt] cannot prove in lambdaInvariantWrong: invariant
+l_clauses.kt:105:1: error: [korrekt] cannot prove in lambdaMeasureWrong: obligation

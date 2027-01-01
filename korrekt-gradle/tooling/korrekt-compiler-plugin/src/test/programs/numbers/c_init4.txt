@@ -1,0 +1,1 @@
+c_init4.kt:6:62: error: [korrekt] cannot prove in WrapBad (init): overflow

@@ -1,0 +1,8 @@
+l_scopes.kt:11:25: error: [korrekt] cannot prove in viaLet: ensures of viaLet
+l_scopes.kt:14:76: error: [korrekt] cannot prove in viaLet: overflow
+l_scopes.kt:20:25: error: [korrekt] cannot prove in viaRun: ensures of viaRun
+l_scopes.kt:22:38: error: [korrekt] cannot prove in viaRun: overflow
+l_scopes.kt:28:25: error: [korrekt] cannot prove in viaAlso: ensures of viaAlso
+l_scopes.kt:30:49: error: [korrekt] cannot prove in viaAlso: overflow
+l_scopes.kt:36:25: error: [korrekt] cannot prove in viaRepeatInRepeat: ensures of viaRepeatInRepeat
+l_scopes.kt:38:33: error: [korrekt] cannot prove in viaRepeatInRepeat: overflow

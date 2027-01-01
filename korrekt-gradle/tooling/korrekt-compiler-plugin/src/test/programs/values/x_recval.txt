@@ -1,0 +1,5 @@
+x_recval.kt:12:47: error: [korrekt] cannot prove in nonNullThree: ensures of nonNullThree
+x_recval.kt:15:44: error: [korrekt] cannot prove in lastOfBad: ensures of lastOfBad
+x_recval.kt:18:48: error: [korrekt] cannot prove in leftmostOfBad: ensures of leftmostOfBad
+x_recval.kt:23:1: error: [korrekt] cannot prove in rebuiltFails: obligation
+x_recval.kt:24:1: error: [korrekt] cannot prove in twoFails: obligation

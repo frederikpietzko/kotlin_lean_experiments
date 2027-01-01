@@ -1,0 +1,1 @@
+c_equals.kt:4:41: error: [korrekt] outside the strict core: Weird.equals can be overridden; core classes may only have final functions, so use an extension function

@@ -1,0 +1,4 @@
+s_q10.kt:5:39: error: [korrekt] cannot prove in quo: division
+s_q10.kt:5:39: error: [korrekt] cannot prove in quo: value of quo
+s_q10.kt:6:58: error: [korrekt] cannot prove in q10: overflow
+s_q10.kt:6:50: error: [korrekt] cannot prove in q10: overflow

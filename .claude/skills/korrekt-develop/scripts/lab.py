@@ -48,6 +48,10 @@ def home(tool, variable, program):
     stop(f'{program} not found. Set {variable}, or run `mise install` in {GRADLE}')
 def java(): return home('java', 'JAVA_HOME', 'java') / 'bin/java'
 def lean_home(): return home('lean', 'LEAN_HOME', 'lean')
+def viper_home():
+    """The Viper tools, if this machine has them: from the environment, otherwise what a build has fetched itself. None: the checker fetches them."""
+    candidates = [os.environ.get('VIPER_HOME')] + sorted(str(c) for c in (Path.home() / '.korrekt').glob('viper-*') if c.is_dir() and c.suffix != '.new')
+    return next((Path(c) for c in candidates if c and (Path(c) / 'backends' / 'viperserver.jar').exists()), None)
 
 def gradle(*args, tree=GRADLE):
     env = {**os.environ, 'JAVA_HOME': str(home('java', 'JAVA_HOME', 'java')), 'LEAN_HOME': str(lean_home())}
@@ -55,7 +59,7 @@ def gradle(*args, tree=GRADLE):
 
 def modules(tooling=TOOLING):
     """The modules that the compiler plugin consists of: every one with code, but the API and the Gradle plugin."""
-    return sorted(str(d.relative_to(tooling)) for d in (*tooling.iterdir(), *tooling.glob('korrekt-lean/*')) if (d / 'src/main/kotlin').is_dir() and d.name not in ('korrekt-api', 'korrekt-gradle-plugin'))  # the Lean parts are nested
+    return sorted(str(d.relative_to(tooling)) for d in (*tooling.iterdir(), *tooling.glob('korrekt-*/korrekt-*')) if (d / 'src/main/kotlin').is_dir() and d.name not in ('korrekt-api', 'korrekt-gradle-plugin'))  # the parts for one prover are nested in its project
 
 def build(tree=GRADLE):
     """Builds the plugin with all its parts, and the API of [tree]. Returns the first compiler errors, or nothing."""
@@ -128,6 +132,7 @@ def compile_kotlin(sources, name, options=(), package=None, classpath=(), plugin
     jars, api, cp, std = tools(); out = out_of(name); shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
     asked = [tuple(o.split('=', 1)) for o in options if not (package and o.startswith('package='))] + ([('package', package)] if package else [])
     usual = {'lean': lean_home(), 'work': out / 'lean', 'cache': LAB / 'cache', 'reuse': 'false', 'report': out / 'report.txt'}
+    if viper_home(): usual['viper'] = viper_home()
     # A list is the same option several times (checker=lean checker=count): the compiler cuts the value of an option at each comma.
     given = [(k, v) for k, v in usual.items() if k not in dict(asked)] + asked
     cmd = [java(), '-cp', cp, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-cp', ':'.join(map(str, [api, std, *classpath])), '-d', out / 'classes']
@@ -300,8 +305,8 @@ def sabotage(a):
     for f in ('gradlew', 'gradle.properties', 'settings.gradle.kts', 'mise.toml'):
         if (GRADLE / f).exists(): shutil.copy(GRADLE / f, copy / f)
     shutil.copytree(GRADLE / 'gradle', copy / 'gradle', dirs_exist_ok=True); shutil.copytree(GRADLE / 'tooling', copy / 'tooling', ignore=shutil.ignore_patterns('build', '.gradle', '.kotlin'))
-    files = [f for m in (*modules(copy / 'tooling'), 'korrekt-api') for f in (copy / 'tooling' / m / 'src').rglob('*') if f.suffix in ('.kt', '.lean') and '/test/' not in str(f) and 'Test/' not in str(f)]
-    reports = copy / 'tooling' / a.task.split(':')[1] / 'build/test-results/test'  # the tests of another part: --task :korrekt-pipeline:test
+    files = [f for m in (*modules(copy / 'tooling'), 'korrekt-api') for f in (copy / 'tooling' / m / 'src').rglob('*') if f.suffix in ('.kt', '.lean', '.vpr') and '/test/' not in str(f) and 'Test/' not in str(f)]
+    reports = copy / 'tooling' / Path(*a.task.split(':')[1:-1]) / 'build/test-results/test'  # the tests of another part: --task :korrekt-pipeline:test
     def test():
         shutil.rmtree(reports, ignore_errors=True); r = gradle(a.task, *[x for t in a.tests for x in ('--tests', t)], tree=copy); text = ''.join(f.read_text() for f in reports.glob('*.xml'))
         return r, re.findall(r'<testcase name="([^"]*)"[^>]*>\s*<failure', text), text.count('<testcase')
